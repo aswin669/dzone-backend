@@ -2,10 +2,10 @@
   "name": "dzone-backend",
   "version": "1.0.0",
   "description": "D-Zone Backend API (DREAM MOTO & DREAMS DECORE)",
-  "main": "dist/server.js",
+  "main": "dist/src/server.js",
   "scripts": {
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
     "start:local": "tsx watch src/server.ts",
     "dev": "tsx watch src/server.ts",
     "lint": "eslint src test",
