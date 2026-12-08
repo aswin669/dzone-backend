@@ -36,8 +36,10 @@ export class AdminProductService implements IAdminProductService {
     return this.productRepo.findAdminMany({
       store: input.store,
       categoryId: input.categoryId,
+      subcategory: input.subcategory,
       status: input.status,
       isFeatured: input.isFeatured,
+      isBestseller: input.isBestseller,
       lowStock: input.lowStock,
       lowStockThreshold: input.lowStockThreshold ?? 5,
       search: input.search,

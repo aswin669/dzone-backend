@@ -81,8 +81,17 @@ export class ProductRepository implements IProductRepository {
     const where: Prisma.ProductWhereInput = {};
     if (filter.store) where.store = toPrismaStore(filter.store);
     if (filter.categoryId) where.categoryId = filter.categoryId;
+    if (filter.subcategory) {
+      where.subcategory = {
+        equals: filter.subcategory,
+        mode: 'insensitive',
+      };
+    }
     if (filter.status) where.status = filter.status as PrismaProductStatus;
     if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
+    if (filter.isBestseller !== undefined) {
+      where.isBestseller = filter.isBestseller;
+    }
     if (filter.lowStock) {
       const threshold = filter.lowStockThreshold ?? 5;
       where.OR = [

@@ -8,6 +8,10 @@ export const marketingIdParamSchema = z.object({
 
 export const adminStoreQuerySchema = z.object({
   store: normalizedStoreSchema.optional(),
+  isActive: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
 });
 
 // --- BANNERS ---
@@ -61,6 +65,7 @@ export const adminCouponListQuerySchema = z.object({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  search: z.string().trim().min(1).optional(),
 });
 
 export const createCouponBodySchema = z.object({

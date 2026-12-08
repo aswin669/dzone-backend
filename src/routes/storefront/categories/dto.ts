@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-import { storeSlugSchema } from '../../admin/categories/dto';
+import { normalizedStoreSchema } from '../../../utils/validation';
 
 export const storefrontCategoryQuerySchema = z.object({
-  store: storeSlugSchema.optional(),
+  store: normalizedStoreSchema.optional(),
+  search: z.string().trim().min(1).optional(),
 });
 
 export const storefrontCategorySlugParamSchema = z.object({

@@ -6,10 +6,14 @@ import { NotFoundError } from '../../../utils/errors';
 export class StorefrontCategoryService implements IStorefrontCategoryService {
   constructor(private readonly categoryRepo: ICategoryRepository) {}
 
-  async listActive(store?: StoreSlug): Promise<CategoryEntity[]> {
+  async listActive(
+    store?: StoreSlug,
+    search?: string,
+  ): Promise<CategoryEntity[]> {
     return this.categoryRepo.findMany({
       store,
       status: 'Active',
+      search,
       onlyActiveProductsCount: true,
     });
   }

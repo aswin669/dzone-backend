@@ -21,13 +21,16 @@ export interface IMarketingService {
   getActiveDeals(store?: StoreSlug): Promise<LimitedDealEntity[]>;
 
   // Admin Banners
-  listBanners(store?: StoreSlug): Promise<BannerEntity[]>;
+  listBanners(store?: StoreSlug, isActive?: boolean): Promise<BannerEntity[]>;
   createBanner(input: CreateBannerData): Promise<BannerEntity>;
   updateBanner(id: string, input: UpdateBannerData): Promise<BannerEntity>;
   deleteBanner(id: string): Promise<void>;
 
   // Admin Flash Sales
-  listFlashSales(store?: StoreSlug): Promise<FlashSaleEntity[]>;
+  listFlashSales(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<FlashSaleEntity[]>;
   createFlashSale(input: CreateFlashSaleData): Promise<FlashSaleEntity>;
   updateFlashSale(
     id: string,
@@ -36,7 +39,10 @@ export interface IMarketingService {
   deleteFlashSale(id: string): Promise<void>;
 
   // Admin Limited Deals
-  listDeals(store?: StoreSlug): Promise<LimitedDealEntity[]>;
+  listDeals(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<LimitedDealEntity[]>;
   createDeal(input: CreateLimitedDealData): Promise<LimitedDealEntity>;
   updateDeal(id: string, input: UpdateLimitedDealData): Promise<LimitedDealEntity>;
   deleteDeal(id: string): Promise<void>;

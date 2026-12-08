@@ -33,6 +33,9 @@ export class CouponRepository implements ICouponRepository {
     const where: Prisma.CouponWhereInput = {};
     if (filter.store) where.store = toPrismaStore(filter.store);
     if (filter.isActive !== undefined) where.isActive = filter.isActive;
+    if (filter.search) {
+      where.code = { contains: filter.search.trim(), mode: 'insensitive' };
+    }
 
     const rows = await prisma.coupon.findMany({
       where,

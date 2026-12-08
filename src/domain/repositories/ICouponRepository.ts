@@ -4,6 +4,7 @@ import type { CouponEntity, CouponType } from '../types/marketing';
 export interface CouponFilter {
   store?: StoreSlug;
   isActive?: boolean;
+  search?: string;
 }
 
 export interface CreateCouponData {

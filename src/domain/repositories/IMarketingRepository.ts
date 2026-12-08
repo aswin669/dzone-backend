@@ -50,7 +50,7 @@ export type UpdateLimitedDealData = Partial<CreateLimitedDealData>;
 export interface IMarketingRepository {
   // Banners
   findActiveBanners(now: Date, store?: StoreSlug): Promise<BannerEntity[]>;
-  findAllBanners(store?: StoreSlug): Promise<BannerEntity[]>;
+  findAllBanners(store?: StoreSlug, isActive?: boolean): Promise<BannerEntity[]>;
   findBannerById(id: string): Promise<BannerEntity | null>;
   createBanner(data: CreateBannerData): Promise<BannerEntity>;
   updateBanner(id: string, data: UpdateBannerData): Promise<BannerEntity>;
@@ -61,7 +61,10 @@ export interface IMarketingRepository {
     now: Date,
     store?: StoreSlug,
   ): Promise<FlashSaleWithProducts[]>;
-  findAllFlashSales(store?: StoreSlug): Promise<FlashSaleEntity[]>;
+  findAllFlashSales(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<FlashSaleEntity[]>;
   findFlashSaleById(id: string): Promise<FlashSaleEntity | null>;
   createFlashSale(data: CreateFlashSaleData): Promise<FlashSaleEntity>;
   updateFlashSale(
@@ -72,7 +75,10 @@ export interface IMarketingRepository {
 
   // Limited Deals
   findActiveDeals(now: Date, store?: StoreSlug): Promise<LimitedDealEntity[]>;
-  findAllDeals(store?: StoreSlug): Promise<LimitedDealEntity[]>;
+  findAllDeals(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<LimitedDealEntity[]>;
   findDealById(id: string): Promise<LimitedDealEntity | null>;
   createDeal(data: CreateLimitedDealData): Promise<LimitedDealEntity>;
   updateDeal(id: string, data: UpdateLimitedDealData): Promise<LimitedDealEntity>;

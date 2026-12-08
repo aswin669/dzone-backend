@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-export const storeSlugSchema = z.enum(['dream-moto', 'dream-decore']);
+import { normalizedStoreSchema } from '../../../utils/validation';
+
+export const storeSlugSchema = normalizedStoreSchema;
 export const categoryStatusSchema = z.enum(['Active', 'Inactive']);
 
 export const adminCategoryListQuerySchema = z.object({

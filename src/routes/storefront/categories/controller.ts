@@ -23,6 +23,7 @@ const storefrontCategoriesController: FastifyPluginAsync = async (fastify) => {
 
     const categories = await fastify.di.storefrontCategoryService.listActive(
       query.data.store,
+      query.data.search,
     );
     return reply.status(200).send({
       status: 'success',

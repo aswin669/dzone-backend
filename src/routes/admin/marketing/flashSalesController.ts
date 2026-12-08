@@ -29,6 +29,7 @@ const adminFlashSalesController: FastifyPluginAsync = async (fastify) => {
       }
       const sales = await fastify.di.marketingService.listFlashSales(
         query.data.store,
+        query.data.isActive,
       );
       return reply.status(200).send({ status: 'success', data: sales });
     },

@@ -29,6 +29,7 @@ const adminBannersController: FastifyPluginAsync = async (fastify) => {
       }
       const banners = await fastify.di.marketingService.listBanners(
         query.data.store,
+        query.data.isActive,
       );
       return reply.status(200).send({ status: 'success', data: banners });
     },

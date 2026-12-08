@@ -40,8 +40,11 @@ export class MarketingService implements IMarketingService {
   }
 
   // --- ADMIN BANNERS ---
-  async listBanners(store?: StoreSlug): Promise<BannerEntity[]> {
-    return this.marketingRepo.findAllBanners(store);
+  async listBanners(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<BannerEntity[]> {
+    return this.marketingRepo.findAllBanners(store, isActive);
   }
 
   async createBanner(input: CreateBannerData): Promise<BannerEntity> {
@@ -67,8 +70,11 @@ export class MarketingService implements IMarketingService {
   }
 
   // --- ADMIN FLASH SALES ---
-  async listFlashSales(store?: StoreSlug): Promise<FlashSaleEntity[]> {
-    return this.marketingRepo.findAllFlashSales(store);
+  async listFlashSales(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<FlashSaleEntity[]> {
+    return this.marketingRepo.findAllFlashSales(store, isActive);
   }
 
   async createFlashSale(input: CreateFlashSaleData): Promise<FlashSaleEntity> {
@@ -94,8 +100,11 @@ export class MarketingService implements IMarketingService {
   }
 
   // --- ADMIN LIMITED DEALS ---
-  async listDeals(store?: StoreSlug): Promise<LimitedDealEntity[]> {
-    return this.marketingRepo.findAllDeals(store);
+  async listDeals(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<LimitedDealEntity[]> {
+    return this.marketingRepo.findAllDeals(store, isActive);
   }
 
   async createDeal(input: CreateLimitedDealData): Promise<LimitedDealEntity> {

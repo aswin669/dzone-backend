@@ -127,9 +127,15 @@ export class MarketingRepository implements IMarketingRepository {
     return rows.map(mapBanner);
   }
 
-  async findAllBanners(store?: StoreSlug): Promise<BannerEntity[]> {
+  async findAllBanners(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<BannerEntity[]> {
     const rows = await prisma.banner.findMany({
-      where: store ? { store: toPrismaStore(store) } : undefined,
+      where: {
+        ...(store ? { store: toPrismaStore(store) } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+      },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'desc' }],
     });
     return rows.map(mapBanner);
@@ -252,9 +258,15 @@ export class MarketingRepository implements IMarketingRepository {
     }));
   }
 
-  async findAllFlashSales(store?: StoreSlug): Promise<FlashSaleEntity[]> {
+  async findAllFlashSales(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<FlashSaleEntity[]> {
     const rows = await prisma.flashSale.findMany({
-      where: store ? { store: toPrismaStore(store) } : undefined,
+      where: {
+        ...(store ? { store: toPrismaStore(store) } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+      },
       orderBy: { startTime: 'desc' },
     });
     return rows.map(mapFlashSale);
@@ -331,9 +343,15 @@ export class MarketingRepository implements IMarketingRepository {
     return rows.map(mapDeal);
   }
 
-  async findAllDeals(store?: StoreSlug): Promise<LimitedDealEntity[]> {
+  async findAllDeals(
+    store?: StoreSlug,
+    isActive?: boolean,
+  ): Promise<LimitedDealEntity[]> {
     const rows = await prisma.limitedDeal.findMany({
-      where: store ? { store: toPrismaStore(store) } : undefined,
+      where: {
+        ...(store ? { store: toPrismaStore(store) } : {}),
+        ...(isActive !== undefined ? { isActive } : {}),
+      },
       include: {
         product: {
           select: {

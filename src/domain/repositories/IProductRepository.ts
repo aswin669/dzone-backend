@@ -11,8 +11,10 @@ import type {
 export interface AdminProductFilter {
   store?: StoreSlug;
   categoryId?: string;
+  subcategory?: string;
   status?: ProductStatus;
   isFeatured?: boolean;
+  isBestseller?: boolean;
   lowStock?: boolean;
   lowStockThreshold?: number;
   search?: string;

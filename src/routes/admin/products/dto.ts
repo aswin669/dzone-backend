@@ -20,8 +20,13 @@ export const productVariantInputSchema = z.object({
 export const adminProductListQuerySchema = z.object({
   store: storeSlugSchema.optional(),
   categoryId: z.string().cuid().optional(),
+  subcategory: z.string().trim().min(1).optional(),
   status: productStatusSchema.optional(),
   isFeatured: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  isBestseller: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),

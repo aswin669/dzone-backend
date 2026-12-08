@@ -29,6 +29,7 @@ const adminDealsController: FastifyPluginAsync = async (fastify) => {
       }
       const deals = await fastify.di.marketingService.listDeals(
         query.data.store,
+        query.data.isActive,
       );
       return reply.status(200).send({ status: 'success', data: deals });
     },
