@@ -1,0 +1,588 @@
+import {
+  Prisma,
+  Product,
+  ProductStatus as PrismaProductStatus,
+  ProductVariant,
+} from '@prisma/client';
+
+import type {
+  AdminProductFilter,
+  CreateProductData,
+  IProductRepository,
+  LowStockItem,
+  ProductVariantInput,
+  StorefrontProductFilter,
+  UpdateProductData,
+} from '../../domain/repositories/IProductRepository';
+import type {
+  PaginatedResult,
+  ProductEntity,
+  ProductStatus,
+  ProductVariantEntity,
+  StoreSlug,
+} from '../../domain/types/catalog';
+import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import type { PrismaTransactionClient } from '../../utils/transaction';
+import { prisma } from '../prisma';
+
+type ProductWithRelations = Product & {
+  category?: { id: string; name: string; slug: string };
+  variants?: ProductVariant[];
+};
+
+function mapVariant(v: ProductVariant): ProductVariantEntity {
+  return {
+    id: v.id,
+    productId: v.productId,
+    size: v.size,
+    color: v.color,
+    sku: v.sku,
+    price: v.price !== null ? Number(v.price) : null,
+    stock: v.stock,
+  };
+}
+
+function mapProduct(row: ProductWithRelations): ProductEntity {
+  return {
+    id: row.id,
+    store: fromPrismaStore(row.store),
+    categoryId: row.categoryId,
+    ...(row.category ? { category: row.category } : {}),
+    subcategory: row.subcategory,
+    name: row.name,
+    slug: row.slug,
+    sku: row.sku,
+    price: Number(row.price),
+    oldPrice: row.oldPrice !== null ? Number(row.oldPrice) : null,
+    discount: row.discount,
+    stock: row.stock,
+    status: row.status as ProductStatus,
+    isFeatured: row.isFeatured,
+    isBestseller: row.isBestseller,
+    tag: row.tag,
+    image: row.image,
+    gallery: row.gallery,
+    description: row.description,
+    specs: (row.specs as Record<string, string> | null) ?? null,
+    sizes: row.sizes,
+    colors: row.colors,
+    rating: row.rating,
+    ratingCount: row.ratingCount,
+    ...(row.variants ? { variants: row.variants.map(mapVariant) } : {}),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export class ProductRepository implements IProductRepository {
+  async findAdminMany(
+    filter: AdminProductFilter,
+  ): Promise<PaginatedResult<ProductEntity>> {
+    const where: Prisma.ProductWhereInput = {};
+    if (filter.store) where.store = toPrismaStore(filter.store);
+    if (filter.categoryId) where.categoryId = filter.categoryId;
+    if (filter.status) where.status = filter.status as PrismaProductStatus;
+    if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
+    if (filter.lowStock) {
+      const threshold = filter.lowStockThreshold ?? 5;
+      where.OR = [
+        { stock: { lte: threshold } },
+        { variants: { some: { stock: { lte: threshold } } } },
+      ];
+    }
+    if (filter.search) {
+      const searchConditions: Prisma.ProductWhereInput[] = [
+        { name: { contains: filter.search, mode: 'insensitive' } },
+        { sku: { contains: filter.search, mode: 'insensitive' } },
+        { slug: { contains: filter.search, mode: 'insensitive' } },
+      ];
+      if (where.OR) {
+        where.AND = [{ OR: where.OR }, { OR: searchConditions }];
+        delete where.OR;
+      } else {
+        where.OR = searchConditions;
+      }
+    }
+
+    const skip = (filter.page - 1) * filter.limit;
+    const [rows, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        skip,
+        take: filter.limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          category: { select: { id: true, name: true, slug: true } },
+          variants: true,
+        },
+      }),
+      prisma.product.count({ where }),
+    ]);
+
+    return {
+      items: rows.map(mapProduct),
+      meta: {
+        page: filter.page,
+        limit: filter.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / filter.limit)),
+      },
+    };
+  }
+
+  async findStorefrontMany(
+    filter: StorefrontProductFilter,
+  ): Promise<PaginatedResult<ProductEntity>> {
+    const where: Prisma.ProductWhereInput = {
+      status: PrismaProductStatus.Active,
+      category: { status: 'Active' },
+    };
+
+    if (filter.store) where.store = toPrismaStore(filter.store);
+    if (filter.category) {
+      where.category = {
+        status: 'Active',
+        OR: [{ id: filter.category }, { slug: filter.category }],
+      };
+    }
+    if (filter.subcategory) {
+      where.subcategory = {
+        equals: filter.subcategory,
+        mode: 'insensitive',
+      };
+    }
+    if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
+    if (filter.isBestseller !== undefined) {
+      where.isBestseller = filter.isBestseller;
+    }
+    if (filter.minPrice !== undefined || filter.maxPrice !== undefined) {
+      where.price = {};
+      if (filter.minPrice !== undefined) where.price.gte = filter.minPrice;
+      if (filter.maxPrice !== undefined) where.price.lte = filter.maxPrice;
+    }
+    if (filter.search) {
+      where.OR = [
+        { name: { contains: filter.search, mode: 'insensitive' } },
+        { description: { contains: filter.search, mode: 'insensitive' } },
+        { tag: { contains: filter.search, mode: 'insensitive' } },
+      ];
+    }
+
+    let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' };
+    switch (filter.sort) {
+      case 'price_asc':
+        orderBy = { price: 'asc' };
+        break;
+      case 'price_desc':
+        orderBy = { price: 'desc' };
+        break;
+      case 'rating':
+        orderBy = { rating: 'desc' };
+        break;
+      case 'newest':
+      default:
+        orderBy = { createdAt: 'desc' };
+        break;
+    }
+
+    const skip = (filter.page - 1) * filter.limit;
+    const [rows, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        skip,
+        take: filter.limit,
+        orderBy,
+        include: {
+          category: { select: { id: true, name: true, slug: true } },
+          variants: true,
+        },
+      }),
+      prisma.product.count({ where }),
+    ]);
+
+    return {
+      items: rows.map(mapProduct),
+      meta: {
+        page: filter.page,
+        limit: filter.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / filter.limit)),
+      },
+    };
+  }
+
+  async findBestsellers(
+    limit: number,
+    store?: StoreSlug,
+  ): Promise<ProductEntity[]> {
+    const where: Prisma.ProductWhereInput = {
+      status: PrismaProductStatus.Active,
+      isBestseller: true,
+      category: { status: 'Active' },
+    };
+    if (store) where.store = toPrismaStore(store);
+
+    const rows = await prisma.product.findMany({
+      where,
+      take: limit,
+      orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        variants: true,
+      },
+    });
+    return rows.map(mapProduct);
+  }
+
+  async findById(
+    id: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<ProductEntity | null> {
+    const client = tx ?? prisma;
+    const row = await client.product.findUnique({
+      where: { id },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        variants: true,
+      },
+    });
+    return row ? mapProduct(row) : null;
+  }
+
+  async findActiveByIdOrSlug(
+    idOrSlug: string,
+    store?: StoreSlug,
+  ): Promise<ProductEntity | null> {
+    const where: Prisma.ProductWhereInput = {
+      status: PrismaProductStatus.Active,
+      category: { status: 'Active' },
+      ...(store ? { store: toPrismaStore(store) } : {}),
+      OR: [{ id: idOrSlug }, { slug: idOrSlug }],
+    };
+
+    const row = await prisma.product.findFirst({
+      where,
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        variants: true,
+      },
+    });
+    return row ? mapProduct(row) : null;
+  }
+
+  async findByStoreAndSlug(
+    store: StoreSlug,
+    slug: string,
+  ): Promise<ProductEntity | null> {
+    const row = await prisma.product.findUnique({
+      where: {
+        store_slug: {
+          store: toPrismaStore(store),
+          slug,
+        },
+      },
+    });
+    return row ? mapProduct(row) : null;
+  }
+
+  async findBySku(sku: string): Promise<ProductEntity | null> {
+    const row = await prisma.product.findUnique({ where: { sku } });
+    return row ? mapProduct(row) : null;
+  }
+
+  async findByIds(ids: string[]): Promise<ProductEntity[]> {
+    if (ids.length === 0) return [];
+    const rows = await prisma.product.findMany({
+      where: { id: { in: ids } },
+      include: {
+        variants: true,
+      },
+    });
+    return rows.map(mapProduct);
+  }
+
+  async create(
+    data: CreateProductData,
+    tx?: PrismaTransactionClient,
+  ): Promise<ProductEntity> {
+    const client = tx ?? prisma;
+    const row = await client.product.create({
+      data: {
+        store: toPrismaStore(data.store),
+        categoryId: data.categoryId,
+        subcategory: data.subcategory ?? null,
+        name: data.name,
+        slug: data.slug,
+        sku: data.sku,
+        price: data.price,
+        oldPrice: data.oldPrice ?? null,
+        discount: data.discount ?? null,
+        stock: data.stock,
+        status: (data.status as PrismaProductStatus) ?? PrismaProductStatus.Active,
+        isFeatured: data.isFeatured ?? false,
+        isBestseller: data.isBestseller ?? false,
+        tag: data.tag ?? null,
+        image: data.image,
+        gallery: data.gallery ?? [],
+        description: data.description ?? null,
+        specs: data.specs ? (data.specs as Prisma.InputJsonValue) : Prisma.JsonNull,
+        sizes: data.sizes ?? [],
+        colors: data.colors ?? [],
+        ...(data.variants && data.variants.length > 0
+          ? {
+              variants: {
+                create: data.variants.map((v) => ({
+                  size: v.size ?? null,
+                  color: v.color ?? null,
+                  sku: v.sku ?? null,
+                  price: v.price ?? null,
+                  stock: v.stock,
+                })),
+              },
+            }
+          : {}),
+      },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        variants: true,
+      },
+    });
+    return mapProduct(row);
+  }
+
+  async update(
+    id: string,
+    data: UpdateProductData,
+    tx?: PrismaTransactionClient,
+  ): Promise<ProductEntity> {
+    const client = tx ?? prisma;
+    const updateData: Prisma.ProductUpdateInput = {};
+
+    if (data.store !== undefined) updateData.store = toPrismaStore(data.store);
+    if (data.categoryId !== undefined) {
+      updateData.category = { connect: { id: data.categoryId } };
+    }
+    if (data.subcategory !== undefined) updateData.subcategory = data.subcategory;
+    if (data.name !== undefined) updateData.name = data.name;
+    if (data.slug !== undefined) updateData.slug = data.slug;
+    if (data.sku !== undefined) updateData.sku = data.sku;
+    if (data.price !== undefined) updateData.price = data.price;
+    if (data.oldPrice !== undefined) updateData.oldPrice = data.oldPrice;
+    if (data.discount !== undefined) updateData.discount = data.discount;
+    if (data.stock !== undefined) updateData.stock = data.stock;
+    if (data.status !== undefined) {
+      updateData.status = data.status as PrismaProductStatus;
+    }
+    if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;
+    if (data.isBestseller !== undefined) {
+      updateData.isBestseller = data.isBestseller;
+    }
+    if (data.tag !== undefined) updateData.tag = data.tag;
+    if (data.image !== undefined) updateData.image = data.image;
+    if (data.gallery !== undefined) updateData.gallery = data.gallery;
+    if (data.description !== undefined) updateData.description = data.description;
+    if (data.specs !== undefined) {
+      updateData.specs = data.specs
+        ? (data.specs as Prisma.InputJsonValue)
+        : Prisma.JsonNull;
+    }
+    if (data.sizes !== undefined) updateData.sizes = data.sizes;
+    if (data.colors !== undefined) updateData.colors = data.colors;
+
+    const row = await client.product.update({
+      where: { id },
+      data: updateData,
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        variants: true,
+      },
+    });
+    return mapProduct(row);
+  }
+
+  async replaceVariants(
+    productId: string,
+    variants: ProductVariantInput[],
+    tx?: PrismaTransactionClient,
+  ): Promise<ProductVariantEntity[]> {
+    const client = tx ?? prisma;
+    await client.productVariant.deleteMany({ where: { productId } });
+
+    if (variants.length === 0) return [];
+
+    await client.productVariant.createMany({
+      data: variants.map((v) => ({
+        productId,
+        size: v.size ?? null,
+        color: v.color ?? null,
+        sku: v.sku ?? null,
+        price: v.price ?? null,
+        stock: v.stock,
+      })),
+    });
+
+    const created = await client.productVariant.findMany({
+      where: { productId },
+    });
+    return created.map(mapVariant);
+  }
+
+  async updateVariantStock(
+    variantId: string,
+    stock: number,
+    tx?: PrismaTransactionClient,
+  ): Promise<ProductVariantEntity> {
+    const client = tx ?? prisma;
+    const row = await client.productVariant.update({
+      where: { id: variantId },
+      data: { stock },
+    });
+    return mapVariant(row);
+  }
+
+  async decrementProductStock(
+    productId: string,
+    qty: number,
+    tx: PrismaTransactionClient,
+  ): Promise<boolean> {
+    const updated = await tx.product.updateMany({
+      where: { id: productId, stock: { gte: qty } },
+      data: { stock: { decrement: qty } },
+    });
+    return updated.count > 0;
+  }
+
+  async decrementVariantStock(
+    variantId: string,
+    qty: number,
+    tx: PrismaTransactionClient,
+  ): Promise<boolean> {
+    const updated = await tx.productVariant.updateMany({
+      where: { id: variantId, stock: { gte: qty } },
+      data: { stock: { decrement: qty } },
+    });
+    return updated.count > 0;
+  }
+
+  async incrementProductStock(
+    productId: string,
+    qty: number,
+    tx: PrismaTransactionClient,
+  ): Promise<void> {
+    await tx.product.update({
+      where: { id: productId },
+      data: { stock: { increment: qty } },
+    });
+  }
+
+  async incrementVariantStock(
+    variantId: string,
+    qty: number,
+    tx: PrismaTransactionClient,
+  ): Promise<void> {
+    await tx.productVariant.update({
+      where: { id: variantId },
+      data: { stock: { increment: qty } },
+    });
+  }
+
+  async sumVariantStock(
+    productId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<{ hasVariants: boolean; totalStock: number }> {
+    const client = tx ?? prisma;
+    const agg = await client.productVariant.aggregate({
+      where: { productId },
+      _count: { id: true },
+      _sum: { stock: true },
+    });
+    return {
+      hasVariants: agg._count.id > 0,
+      totalStock: agg._sum.stock ?? 0,
+    };
+  }
+
+  async updateStatusAndFeatured(
+    id: string,
+    data: { status?: ProductStatus; isFeatured?: boolean },
+  ): Promise<ProductEntity> {
+    const row = await prisma.product.update({
+      where: { id },
+      data: {
+        ...(data.status !== undefined
+          ? { status: data.status as PrismaProductStatus }
+          : {}),
+        ...(data.isFeatured !== undefined
+          ? { isFeatured: data.isFeatured }
+          : {}),
+      },
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        variants: true,
+      },
+    });
+    return mapProduct(row);
+  }
+
+  async findLowStock(
+    threshold: number,
+    store?: StoreSlug,
+  ): Promise<LowStockItem[]> {
+    const storeWhere = store ? { store: toPrismaStore(store) } : {};
+
+    const products = await prisma.product.findMany({
+      where: {
+        ...storeWhere,
+        OR: [
+          { stock: { lte: threshold } },
+          { variants: { some: { stock: { lte: threshold } } } },
+        ],
+      },
+      include: {
+        variants: true,
+      },
+      orderBy: { stock: 'asc' },
+    });
+
+    const items: LowStockItem[] = [];
+    for (const p of products) {
+      if (p.variants.length > 0) {
+        for (const v of p.variants) {
+          if (v.stock <= threshold) {
+            items.push({
+              productId: p.id,
+              productName: p.name,
+              store: fromPrismaStore(p.store),
+              sku: p.sku,
+              productStock: p.stock,
+              variantId: v.id,
+              variantSku: v.sku,
+              size: v.size,
+              color: v.color,
+              stock: v.stock,
+            });
+          }
+        }
+      } else if (p.stock <= threshold) {
+        items.push({
+          productId: p.id,
+          productName: p.name,
+          store: fromPrismaStore(p.store),
+          sku: p.sku,
+          productStock: p.stock,
+          variantId: null,
+          variantSku: null,
+          size: null,
+          color: null,
+          stock: p.stock,
+        });
+      }
+    }
+
+    return items;
+  }
+
+  async delete(id: string): Promise<void> {
+    await prisma.product.delete({ where: { id } });
+  }
+}

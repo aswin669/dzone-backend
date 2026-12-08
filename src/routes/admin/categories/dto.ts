@@ -1,0 +1,46 @@
+import { z } from 'zod';
+
+export const storeSlugSchema = z.enum(['dream-moto', 'dream-decore']);
+export const categoryStatusSchema = z.enum(['Active', 'Inactive']);
+
+export const adminCategoryListQuerySchema = z.object({
+  store: storeSlugSchema.optional(),
+  status: categoryStatusSchema.optional(),
+  search: z.string().trim().min(1).optional(),
+});
+
+export const categoryIdParamSchema = z.object({
+  id: z.string().cuid(),
+});
+
+export const createCategoryBodySchema = z.object({
+  store: storeSlugSchema,
+  name: z.string().trim().min(1).max(120),
+  slug: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
+  icon: z.string().trim().max(50).nullable().optional(),
+  image: z.string().trim().url().nullable().optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  subcategories: z.array(z.string().trim().min(1)).optional(),
+  status: categoryStatusSchema.optional(),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+export const updateCategoryBodySchema = createCategoryBodySchema.partial();
+
+export const updateCategoryStatusBodySchema = z.object({
+  status: categoryStatusSchema,
+});
+
+export type AdminCategoryListQueryDto = z.infer<
+  typeof adminCategoryListQuerySchema
+>;
+export type CreateCategoryBodyDto = z.infer<typeof createCategoryBodySchema>;
+export type UpdateCategoryBodyDto = z.infer<typeof updateCategoryBodySchema>;
+export type UpdateCategoryStatusBodyDto = z.infer<
+  typeof updateCategoryStatusBodySchema
+>;

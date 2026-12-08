@@ -1,0 +1,21 @@
+import { prisma } from '../../src/infrastructure/prisma';
+
+export async function resetDatabase(): Promise<void> {
+  await prisma.contactInquiry.deleteMany();
+  await prisma.wishlistItem.deleteMany();
+  await prisma.review.deleteMany();
+  await prisma.storeSettings.deleteMany();
+  await prisma.adminUser.deleteMany();
+  await prisma.adminRole.deleteMany();
+  await prisma.limitedDeal.deleteMany();
+  await prisma.flashSale.deleteMany();
+  await prisma.banner.deleteMany();
+  await prisma.coupon.deleteMany();
+  await prisma.orderItem.deleteMany();
+  await prisma.order.deleteMany();
+  await prisma.productVariant.deleteMany();
+  await prisma.product.deleteMany();
+  await prisma.address.deleteMany();
+  await prisma.category.deleteMany();
+  await prisma.user.deleteMany();
+}

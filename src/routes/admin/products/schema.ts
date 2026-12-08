@@ -1,0 +1,52 @@
+export const productVariantSchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    productId: { type: 'string', format: 'uuid' },
+    size: { type: ['string', 'null'] },
+    color: { type: ['string', 'null'] },
+    sku: { type: ['string', 'null'] },
+    price: { type: ['number', 'null'] },
+    stock: { type: 'integer' },
+  },
+} as const;
+
+export const productEntitySchema = {
+  type: 'object',
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    store: { type: 'string', enum: ['dream-moto', 'dream-decore'] },
+    categoryId: { type: 'string', format: 'uuid' },
+    category: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', format: 'uuid' },
+        name: { type: 'string' },
+        slug: { type: 'string' },
+      },
+    },
+    subcategory: { type: ['string', 'null'] },
+    name: { type: 'string' },
+    slug: { type: 'string' },
+    sku: { type: 'string' },
+    price: { type: 'number' },
+    oldPrice: { type: ['number', 'null'] },
+    discount: { type: ['integer', 'null'] },
+    stock: { type: 'integer' },
+    status: { type: 'string', enum: ['Active', 'Draft', 'Archived'] },
+    isFeatured: { type: 'boolean' },
+    isBestseller: { type: 'boolean' },
+    tag: { type: ['string', 'null'] },
+    image: { type: 'string' },
+    gallery: { type: 'array', items: { type: 'string' } },
+    description: { type: ['string', 'null'] },
+    specs: { type: ['object', 'null'], additionalProperties: true },
+    sizes: { type: 'array', items: { type: 'string' } },
+    colors: { type: 'array', items: { type: 'string' } },
+    rating: { type: 'number' },
+    ratingCount: { type: 'integer' },
+    variants: { type: 'array', items: productVariantSchema },
+    createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+  },
+} as const;

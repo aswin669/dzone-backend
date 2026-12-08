@@ -1,0 +1,32 @@
+import type {
+  CreateAdminRoleData,
+  UpdateAdminRoleData,
+  UpdateAdminUserData,
+} from '../repositories/IAdminRbacRepository';
+import type {
+  AdminLoginResult,
+  AdminRoleEntity,
+  AdminStatus,
+  SafeAdminUser,
+} from '../types/rbac';
+
+export interface CreateAdminOperatorInput {
+  name: string;
+  email: string;
+  password: string;
+  avatar?: string | null;
+  roleId: string;
+  status?: AdminStatus;
+}
+
+export interface IAdminRbacService {
+  login(email: string, password: string): Promise<AdminLoginResult>;
+  getMe(adminId: string): Promise<SafeAdminUser>;
+  listRoles(): Promise<AdminRoleEntity[]>;
+  createRole(input: CreateAdminRoleData): Promise<AdminRoleEntity>;
+  updateRole(id: string, input: UpdateAdminRoleData): Promise<AdminRoleEntity>;
+  listUsers(): Promise<SafeAdminUser[]>;
+  createUser(input: CreateAdminOperatorInput): Promise<SafeAdminUser>;
+  updateUser(id: string, input: UpdateAdminUserData): Promise<SafeAdminUser>;
+  deleteUser(id: string, actingAdminId: string): Promise<void>;
+}

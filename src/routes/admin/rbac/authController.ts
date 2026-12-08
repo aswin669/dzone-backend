@@ -1,0 +1,55 @@
+import type { FastifyPluginAsync } from 'fastify';
+
+import { requireAdmin } from '../../../middleware/auth';
+import { BadRequestError } from '../../../utils/errors';
+import { adminLoginBodySchema } from './dto';
+
+const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
+  fastify.post(
+    '/login',
+    {
+      schema: {
+        tags: ['Admin Auth'],
+        summary: 'Admin login (returns JWT + role permissions)',
+        body: {
+          type: 'object',
+          required: ['email', 'password'],
+          properties: {
+            email: { type: 'string', format: 'email' },
+            password: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = adminLoginBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid login payload', body.error.flatten());
+      }
+
+      const result = await fastify.di.adminRbacService.login(
+        body.data.email,
+        body.data.password,
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.get(
+    '/me',
+    {
+      preHandler: [requireAdmin],
+      schema: {
+        tags: ['Admin Auth'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Get current logged-in admin operator + role + permissions',
+      },
+    },
+    async (request, reply) => {
+      const admin = await fastify.di.adminRbacService.getMe(request.admin!.id);
+      return reply.status(200).send({ status: 'success', data: admin });
+    },
+  );
+};
+
+export default adminRbacAuthController;

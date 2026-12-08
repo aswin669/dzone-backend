@@ -1,0 +1,34 @@
+import type { FastifyPluginAsync } from 'fastify';
+
+import { requireAdmin } from '../../../middleware/auth';
+import { BadRequestError } from '../../../utils/errors';
+import { analyticsOverviewQuerySchema } from './dto';
+
+const adminAnalyticsController: FastifyPluginAsync = async (fastify) => {
+  fastify.addHook('preHandler', requireAdmin);
+
+  fastify.get(
+    '/overview',
+    {
+      schema: {
+        tags: ['Admin Analytics'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Get revenue, order, customer, and low-stock analytics overview',
+      },
+    },
+    async (request, reply) => {
+      const query = analyticsOverviewQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        throw new BadRequestError('Invalid query parameters', query.error.flatten());
+      }
+
+      const data = await fastify.di.analyticsService.getOverview(
+        query.data.days,
+        query.data.store,
+      );
+      return reply.status(200).send({ status: 'success', data });
+    },
+  );
+};
+
+export default adminAnalyticsController;

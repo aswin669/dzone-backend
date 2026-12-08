@@ -1,0 +1,52 @@
+import type { CustomerProfile } from '../types/account';
+import type { UserRole } from '../types/catalog';
+
+export interface UserEntity {
+  id: string;
+  email: string;
+  name: string | null;
+  phone: string | null;
+  avatar: string | null;
+  passwordHash: string;
+  role: UserRole;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateUserData {
+  email: string;
+  name?: string | null;
+  phone?: string | null;
+  passwordHash: string;
+  role?: UserRole;
+}
+
+export interface UpdateUserProfileData {
+  name?: string;
+  phone?: string | null;
+  avatar?: string | null;
+}
+
+export interface IUserRepository {
+  findByEmail(email: string): Promise<UserEntity | null>;
+  findById(id: string): Promise<UserEntity | null>;
+  findProfileById(id: string): Promise<CustomerProfile | null>;
+  create(data: CreateUserData): Promise<UserEntity>;
+  updateProfile(
+    id: string,
+    data: UpdateUserProfileData,
+  ): Promise<CustomerProfile>;
+  setResetToken(
+    id: string,
+    hashedToken: string,
+    expiresAt: Date,
+  ): Promise<void>;
+  findByValidResetToken(
+    hashedToken: string,
+    now: Date,
+  ): Promise<UserEntity | null>;
+  clearResetTokenAndSetPassword(
+    id: string,
+    passwordHash: string,
+  ): Promise<void>;
+}
