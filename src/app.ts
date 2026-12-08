@@ -31,6 +31,7 @@ import publicSettingsRoutes from './routes/admin/settings/publicController';
 import adminUploadRoutes from './routes/admin/upload';
 import storefrontAccountRoutes from './routes/storefront/account';
 import storefrontAuthRoutes from './routes/storefront/auth';
+import storefrontCartRoutes from './routes/storefront/cart';
 import storefrontCategoryRoutes from './routes/storefront/categories';
 import storefrontContactRoutes from './routes/storefront/contact';
 import storefrontCouponsRoutes from './routes/storefront/coupons';
@@ -171,6 +172,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(publicSettingsRoutes, { prefix: '/api/settings' });
   await fastify.register(storefrontReviewsRoutes, { prefix: '/api' });
   await fastify.register(storefrontWishlistRoutes, { prefix: '/api/wishlist' });
+  await fastify.register(storefrontCartRoutes, { prefix: '/api/cart' });
   await fastify.register(storefrontContactRoutes, { prefix: '/api/contact' });
 
   fastify.addHook('onClose', async () => {

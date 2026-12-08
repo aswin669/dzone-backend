@@ -50,6 +50,7 @@ export interface IOrderService {
   placeOrder(
     userId: string | null,
     input: PlaceOrderInput,
+    guestCartId?: string | null,
   ): Promise<CheckoutResult>;
   getMyOrders(userId: string, store?: StoreSlug): Promise<OrderEntity[]>;
   getMyOrderById(userId: string, orderId: string): Promise<OrderEntity>;

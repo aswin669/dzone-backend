@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 
+import type { ICartRepository } from '../../../domain/repositories/ICartRepository';
 import type {
   CreateOrderItemData,
   IOrderRepository,
@@ -29,11 +30,13 @@ export class OrderService implements IOrderService {
   constructor(
     private readonly orderRepo: IOrderRepository,
     private readonly productRepo: IProductRepository,
+    private readonly cartRepo?: ICartRepository,
   ) {}
 
   async placeOrder(
     userId: string | null,
     input: PlaceOrderInput,
+    guestCartId: string | null = null,
   ): Promise<CheckoutResult> {
     if (!input.items.length) {
       throw new BadRequestError('Cart is empty');
@@ -141,6 +144,16 @@ export class OrderService implements IOrderService {
           tx,
         );
         orders.push(order);
+      }
+
+      if (this.cartRepo && (userId || guestCartId)) {
+        const cartId = await this.cartRepo.findCartId(
+          { userId, guestId: guestCartId },
+          tx,
+        );
+        if (cartId) {
+          await this.cartRepo.clearCart(cartId, tx);
+        }
       }
 
       return orders;

@@ -1,7 +1,7 @@
 # D-Zone Backend API Reference (Requests, Responses & cURL)
 
-- **Base URL**: `http://localhost:4000`
-- **Swagger UI**: `http://localhost:4000/docs`
+- **Base URL**: `https://dzone-backend.onrender.com`
+- **Swagger UI**: `https://dzone-backend.onrender.com/docs`
 - **Store Enum Values**: `"dream-moto"` | `"dream-decore"`
 - **Auth Header (Admin Routes)**: `Authorization: Bearer <accessToken>`
 
@@ -12,7 +12,7 @@
 ### `GET /health`
 
 ```bash
-curl -X GET "http://localhost:4000/health"
+curl -X GET "https://dzone-backend.onrender.com/health"
 ```
 
 **Response (`200 OK`)**
@@ -38,7 +38,7 @@ curl -X GET "http://localhost:4000/health"
 
 **cURL**
 ```bash
-curl -X POST "http://localhost:4000/api/admin/auth/login" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/auth/login" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "admin@dzone.local",
@@ -73,7 +73,7 @@ curl -X POST "http://localhost:4000/api/admin/auth/login" \
 **Query Parameters (optional)**: `store` (`dream-moto` | `dream-decore`), `status` (`Active` | `Inactive`), `search`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/categories?store=dream-moto&status=Active&search=helm" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/categories?store=dream-moto&status=Active&search=helm" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -88,7 +88,7 @@ curl -X GET "http://localhost:4000/api/admin/categories?store=dream-moto&status=
       "name": "Helmets",
       "slug": "helmets",
       "icon": "◒",
-      "image": "http://localhost:4000/uploads/helmets.jpg",
+      "image": "https://dzone-backend.onrender.com/uploads/helmets.jpg",
       "description": "Full face and modular riding helmets",
       "subcategories": ["Full Face", "Modular"],
       "status": "Active",
@@ -104,7 +104,7 @@ curl -X GET "http://localhost:4000/api/admin/categories?store=dream-moto&status=
 ### `GET /api/admin/categories/:id`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/categories/a1111111-1111-4111-8111-111111111111" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/categories/a1111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -118,7 +118,7 @@ curl -X GET "http://localhost:4000/api/admin/categories/a1111111-1111-4111-8111-
     "name": "Helmets",
     "slug": "helmets",
     "icon": "◒",
-    "image": "http://localhost:4000/uploads/helmets.jpg",
+    "image": "https://dzone-backend.onrender.com/uploads/helmets.jpg",
     "description": "Full face and modular riding helmets",
     "subcategories": ["Full Face", "Modular"],
     "status": "Active",
@@ -149,7 +149,7 @@ curl -X GET "http://localhost:4000/api/admin/categories/a1111111-1111-4111-8111-
 
 **cURL**
 ```bash
-curl -X POST "http://localhost:4000/api/admin/categories" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/categories" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -200,7 +200,7 @@ curl -X POST "http://localhost:4000/api/admin/categories" \
 
 **cURL**
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/categories/a1111111-1111-4111-8111-111111111111" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/categories/a1111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -243,7 +243,7 @@ curl -X PATCH "http://localhost:4000/api/admin/categories/a1111111-1111-4111-811
 
 **cURL**
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/categories/a1111111-1111-4111-8111-111111111111/status" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/categories/a1111111-1111-4111-8111-111111111111/status" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "status": "Inactive" }'
@@ -270,7 +270,7 @@ curl -X PATCH "http://localhost:4000/api/admin/categories/a1111111-1111-4111-811
 ### `DELETE /api/admin/categories/:id`
 
 ```bash
-curl -X DELETE "http://localhost:4000/api/admin/categories/a1111111-1111-4111-8111-111111111111" \
+curl -X DELETE "https://dzone-backend.onrender.com/api/admin/categories/a1111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -303,7 +303,7 @@ curl -X DELETE "http://localhost:4000/api/admin/categories/a1111111-1111-4111-81
 **Query Parameters (optional)**: `store`, `categoryId`, `status` (`Active` | `Draft` | `Archived`), `isFeatured` (`true` | `false`), `lowStock` (`true` | `false`), `lowStockThreshold` (default `5`), `search`, `page` (default `1`), `limit` (default `20`)
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/products?store=dream-moto&page=1&limit=20" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/products?store=dream-moto&page=1&limit=20" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -377,7 +377,7 @@ curl -X GET "http://localhost:4000/api/admin/products?store=dream-moto&page=1&li
 ### `GET /api/admin/products/:id`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-111111111111" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/products/p1111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -420,7 +420,7 @@ curl -X GET "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-11
 
 **cURL**
 ```bash
-curl -X POST "http://localhost:4000/api/admin/products" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/products" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -463,7 +463,7 @@ curl -X POST "http://localhost:4000/api/admin/products" \
 
 **cURL**
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-111111111111" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/products/p1111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "price": 279.99, "tag": "RIDER PICK" }'
@@ -483,7 +483,7 @@ curl -X PATCH "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-
 
 **cURL**
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-111111111111/status" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/products/p1111111-1111-4111-8111-111111111111/status" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "status": "Draft", "isFeatured": false }'
@@ -503,7 +503,7 @@ curl -X PATCH "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-
 
 **cURL**
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-111111111111/stock" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/products/p1111111-1111-4111-8111-111111111111/stock" \
   -H "Authorization: Bearer <TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -519,7 +519,7 @@ curl -X PATCH "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-
 **Query Parameters (optional)**: `store`, `limit` or `threshold` (default `5`)
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/inventory/low-stock?limit=5&store=dream-moto" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/inventory/low-stock?limit=5&store=dream-moto" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -551,7 +551,7 @@ curl -X GET "http://localhost:4000/api/admin/inventory/low-stock?limit=5&store=d
 ### `DELETE /api/admin/products/:id`
 
 ```bash
-curl -X DELETE "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111-111111111111" \
+curl -X DELETE "https://dzone-backend.onrender.com/api/admin/products/p1111111-1111-4111-8111-111111111111" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
@@ -575,7 +575,7 @@ curl -X DELETE "http://localhost:4000/api/admin/products/p1111111-1111-4111-8111
 **Request**: `multipart/form-data` with field `file` (allowed: `jpeg`, `png`, `webp`, `gif`, `svg`, `avif`, max 10 MB)
 
 ```bash
-curl -X POST "http://localhost:4000/api/admin/upload" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/upload" \
   -H "Authorization: Bearer <TOKEN>" \
   -F "file=@./helmet.png"
 ```
@@ -585,7 +585,7 @@ curl -X POST "http://localhost:4000/api/admin/upload" \
 {
   "status": "success",
   "data": {
-    "url": "http://localhost:4000/uploads/1765190000000-a1b2c3d4e5f6-helmet.png",
+    "url": "https://dzone-backend.onrender.com/uploads/1765190000000-a1b2c3d4e5f6-helmet.png",
     "filename": "1765190000000-a1b2c3d4e5f6-helmet.png",
     "mimeType": "image/png",
     "size": 48210
@@ -602,7 +602,7 @@ curl -X POST "http://localhost:4000/api/admin/upload" \
 **Query Parameters (optional)**: `store` (`dream-moto` | `dream-decore`)
 
 ```bash
-curl -X GET "http://localhost:4000/api/categories?store=dream-moto"
+curl -X GET "https://dzone-backend.onrender.com/api/categories?store=dream-moto"
 ```
 
 **Response (`200 OK`)**
@@ -634,7 +634,7 @@ curl -X GET "http://localhost:4000/api/categories?store=dream-moto"
 **Query Parameters (optional)**: `store`
 
 ```bash
-curl -X GET "http://localhost:4000/api/categories/helmets?store=dream-moto"
+curl -X GET "https://dzone-backend.onrender.com/api/categories/helmets?store=dream-moto"
 ```
 
 **Response (`200 OK`)**: `{ "status": "success", "data": { ...activeCategory } }`
@@ -644,7 +644,7 @@ curl -X GET "http://localhost:4000/api/categories/helmets?store=dream-moto"
 **Query Parameters (optional)**: `store`, `category` (category UUID or slug), `subcategory`, `search`, `minPrice`, `maxPrice`, `isFeatured`, `isBestseller`, `sort` (`price_asc` | `price_desc` | `rating` | `newest`), `page` (default `1`), `limit` (default `20`)
 
 ```bash
-curl -X GET "http://localhost:4000/api/products?store=dream-moto&category=helmets&sort=price_asc&page=1&limit=12"
+curl -X GET "https://dzone-backend.onrender.com/api/products?store=dream-moto&category=helmets&sort=price_asc&page=1&limit=12"
 ```
 
 **Response (`200 OK`)**
@@ -698,7 +698,7 @@ curl -X GET "http://localhost:4000/api/products?store=dream-moto&category=helmet
 **Query Parameters (optional)**: `store`, `limit` (default `12`, max `50`)
 
 ```bash
-curl -X GET "http://localhost:4000/api/products/bestsellers?limit=8"
+curl -X GET "https://dzone-backend.onrender.com/api/products/bestsellers?limit=8"
 ```
 
 **Response (`200 OK`)**: `{ "status": "success", "data": [ ...bestsellerProducts ] }`
@@ -708,7 +708,7 @@ curl -X GET "http://localhost:4000/api/products/bestsellers?limit=8"
 **Query Parameters (optional)**: `store`
 
 ```bash
-curl -X GET "http://localhost:4000/api/products/apex-carbon-helmet"
+curl -X GET "https://dzone-backend.onrender.com/api/products/apex-carbon-helmet"
 ```
 
 **Response (`200 OK`)**: `{ "status": "success", "data": { ...activeProductWithVariants } }`
@@ -735,7 +735,7 @@ curl -X GET "http://localhost:4000/api/products/apex-carbon-helmet"
 
 **cURL**
 ```bash
-curl -X POST "http://localhost:4000/api/products/check-stock" \
+curl -X POST "https://dzone-backend.onrender.com/api/products/check-stock" \
   -H "Content-Type: application/json" \
   -d '[
     { "productId": "p1111111-1111-4111-8111-111111111111", "size": "M", "color": "Matte Black", "qty": 3 },
@@ -793,7 +793,7 @@ Common error codes: `BAD_REQUEST` (`400`), `UNAUTHORIZED` (`401`), `FORBIDDEN` (
 ### `POST /api/auth/register`
 
 ```bash
-curl -X POST "http://localhost:4000/api/auth/register" \
+curl -X POST "https://dzone-backend.onrender.com/api/auth/register" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "rider@dzone.test",
@@ -821,7 +821,7 @@ curl -X POST "http://localhost:4000/api/auth/register" \
 ### `POST /api/auth/login`
 
 ```bash
-curl -X POST "http://localhost:4000/api/auth/login" \
+curl -X POST "https://dzone-backend.onrender.com/api/auth/login" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "rider@dzone.test",
@@ -838,7 +838,7 @@ curl -X POST "http://localhost:4000/api/auth/login" \
 > Works with or without `Authorization: Bearer <TOKEN>` (attaches `userId` when logged in). If `items` span both `dream-moto` and `dream-decore`, creates 2 `Order` rows sharing `checkoutId`.
 
 ```bash
-curl -X POST "http://localhost:4000/api/orders" \
+curl -X POST "https://dzone-backend.onrender.com/api/orders" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -904,14 +904,14 @@ curl -X POST "http://localhost:4000/api/orders" \
 > Pass `?store=dream-moto` (`DREAM_MOTO`) on Dream Moto, `?store=dream-decore` (`DREAM_DECORE`) on Dream Decore, or omit `?store=` on D-Zone Parent to get orders from both stores.
 
 ```bash
-curl -X GET "http://localhost:4000/api/orders/my?store=dream-moto" \
+curl -X GET "https://dzone-backend.onrender.com/api/orders/my?store=dream-moto" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 ```
 
 ### `GET /api/orders/:id`
 
 ```bash
-curl -X GET "http://localhost:4000/api/orders/cm4x9ord0001..." \
+curl -X GET "https://dzone-backend.onrender.com/api/orders/cm4x9ord0001..." \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 ```
 
@@ -922,14 +922,14 @@ curl -X GET "http://localhost:4000/api/orders/cm4x9ord0001..." \
 ### `GET /api/admin/orders`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/orders?store=dream-moto&orderStatus=CONFIRMED&page=1&limit=20" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/orders?store=dream-moto&orderStatus=CONFIRMED&page=1&limit=20" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
 ### `PATCH /api/admin/orders/:id/status`
 
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/orders/cm4x9ord0001.../status" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/orders/cm4x9ord0001.../status" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "orderStatus": "SHIPPED", "paymentStatus": "PAID" }'
@@ -942,25 +942,25 @@ curl -X PATCH "http://localhost:4000/api/admin/orders/cm4x9ord0001.../status" \
 ### `GET /api/marketing/banners`
 
 ```bash
-curl -X GET "http://localhost:4000/api/marketing/banners?store=dream-moto"
+curl -X GET "https://dzone-backend.onrender.com/api/marketing/banners?store=dream-moto"
 ```
 
 ### `GET /api/marketing/flash-sales`
 
 ```bash
-curl -X GET "http://localhost:4000/api/marketing/flash-sales?store=dream-moto"
+curl -X GET "https://dzone-backend.onrender.com/api/marketing/flash-sales?store=dream-moto"
 ```
 
 ### `GET /api/marketing/deals`
 
 ```bash
-curl -X GET "http://localhost:4000/api/marketing/deals?store=dream-moto"
+curl -X GET "https://dzone-backend.onrender.com/api/marketing/deals?store=dream-moto"
 ```
 
 ### `POST /api/coupons/validate`
 
 ```bash
-curl -X POST "http://localhost:4000/api/coupons/validate" \
+curl -X POST "https://dzone-backend.onrender.com/api/coupons/validate" \
   -H "Content-Type: application/json" \
   -d '{
     "code": "MOTO20",
@@ -991,7 +991,7 @@ curl -X POST "http://localhost:4000/api/coupons/validate" \
 
 ### Banners (`GET`, `POST`, `PATCH /:id`, `DELETE /:id`)
 ```bash
-curl -X POST "http://localhost:4000/api/admin/banners" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/banners" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1005,7 +1005,7 @@ curl -X POST "http://localhost:4000/api/admin/banners" \
 
 ### Flash Sales (`GET`, `POST`, `PATCH /:id`, `DELETE /:id`)
 ```bash
-curl -X POST "http://localhost:4000/api/admin/flash-sales" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/flash-sales" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1020,7 +1020,7 @@ curl -X POST "http://localhost:4000/api/admin/flash-sales" \
 
 ### Limited Deals (`GET`, `POST`, `PATCH /:id`, `DELETE /:id`)
 ```bash
-curl -X POST "http://localhost:4000/api/admin/deals" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/deals" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1034,7 +1034,7 @@ curl -X POST "http://localhost:4000/api/admin/deals" \
 
 ### Coupons (`GET`, `POST`, `PATCH /:id`, `DELETE /:id`)
 ```bash
-curl -X POST "http://localhost:4000/api/admin/coupons" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/coupons" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1055,14 +1055,14 @@ curl -X POST "http://localhost:4000/api/admin/coupons" \
 ### `GET /api/admin/auth/me`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/auth/me" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/auth/me" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
 ### `GET /api/admin/roles` & `POST /api/admin/roles` (Super Admin)
 
 ```bash
-curl -X POST "http://localhost:4000/api/admin/roles" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/roles" \
   -H "Authorization: Bearer <SUPER_ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1075,7 +1075,7 @@ curl -X POST "http://localhost:4000/api/admin/roles" \
 ### `GET /api/admin/users`, `POST`, `PATCH /:id`, `DELETE /:id` (Super Admin)
 
 ```bash
-curl -X POST "http://localhost:4000/api/admin/users" \
+curl -X POST "https://dzone-backend.onrender.com/api/admin/users" \
   -H "Authorization: Bearer <SUPER_ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1093,20 +1093,20 @@ curl -X POST "http://localhost:4000/api/admin/users" \
 ### `GET /api/settings?store=dream-moto` (Public)
 
 ```bash
-curl -X GET "http://localhost:4000/api/settings?store=dream-moto"
+curl -X GET "https://dzone-backend.onrender.com/api/settings?store=dream-moto"
 ```
 
 ### `GET /api/admin/settings?store=dream-moto` (Admin)
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/settings?store=dream-moto" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/settings?store=dream-moto" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
 ### `PUT /api/admin/settings/:store` (Admin)
 
 ```bash
-curl -X PUT "http://localhost:4000/api/admin/settings/dream-moto" \
+curl -X PUT "https://dzone-backend.onrender.com/api/admin/settings/dream-moto" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1128,7 +1128,7 @@ curl -X PUT "http://localhost:4000/api/admin/settings/dream-moto" \
 ### `POST /api/auth/forgot-password`
 
 ```bash
-curl -X POST "http://localhost:4000/api/auth/forgot-password" \
+curl -X POST "https://dzone-backend.onrender.com/api/auth/forgot-password" \
   -H "Content-Type: application/json" \
   -d '{ "email": "rider@dzone.test" }'
 ```
@@ -1136,7 +1136,7 @@ curl -X POST "http://localhost:4000/api/auth/forgot-password" \
 ### `POST /api/auth/reset-password`
 
 ```bash
-curl -X POST "http://localhost:4000/api/auth/reset-password" \
+curl -X POST "https://dzone-backend.onrender.com/api/auth/reset-password" \
   -H "Content-Type: application/json" \
   -d '{ "token": "<RAW_RESET_TOKEN>", "newPassword": "NewPassword123!" }'
 ```
@@ -1150,10 +1150,10 @@ curl -X POST "http://localhost:4000/api/auth/reset-password" \
 ### `GET /api/account/me` & `PATCH /api/account/me`
 
 ```bash
-curl -X GET "http://localhost:4000/api/account/me" \
+curl -X GET "https://dzone-backend.onrender.com/api/account/me" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 
-curl -X PATCH "http://localhost:4000/api/account/me" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/account/me" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "name": "Aarav Sharma", "phone": "+919876543210" }'
@@ -1162,7 +1162,7 @@ curl -X PATCH "http://localhost:4000/api/account/me" \
 ### `GET`, `POST`, `PATCH /:id`, `DELETE /:id` `/api/account/addresses`
 
 ```bash
-curl -X POST "http://localhost:4000/api/account/addresses" \
+curl -X POST "https://dzone-backend.onrender.com/api/account/addresses" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1178,10 +1178,10 @@ curl -X POST "http://localhost:4000/api/account/addresses" \
     "isDefault": true
   }'
 
-curl -X GET "http://localhost:4000/api/account/addresses" \
+curl -X GET "https://dzone-backend.onrender.com/api/account/addresses" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 
-curl -X DELETE "http://localhost:4000/api/account/addresses/<ADDRESS_ID>" \
+curl -X DELETE "https://dzone-backend.onrender.com/api/account/addresses/<ADDRESS_ID>" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 ```
 
@@ -1194,21 +1194,21 @@ curl -X DELETE "http://localhost:4000/api/account/addresses/<ADDRESS_ID>" \
 ### `GET /api/admin/customers`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/customers?store=dream-moto&status=ACTIVE&page=1&limit=20" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/customers?store=dream-moto&status=ACTIVE&page=1&limit=20" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
 ### `GET /api/admin/customers/:id`
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/customers/<CUSTOMER_ID>" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/customers/<CUSTOMER_ID>" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
 ### `PATCH /api/admin/customers/:id`
 
 ```bash
-curl -X PATCH "http://localhost:4000/api/admin/customers/<CUSTOMER_ID>" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/customers/<CUSTOMER_ID>" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1225,13 +1225,13 @@ curl -X PATCH "http://localhost:4000/api/admin/customers/<CUSTOMER_ID>" \
 ### `GET /api/orders/track/:orderNumber` (Public)
 
 ```bash
-curl -X GET "http://localhost:4000/api/orders/track/DM-48291-A1"
+curl -X GET "https://dzone-backend.onrender.com/api/orders/track/DM-48291-A1"
 ```
 
 ### `PATCH /api/orders/:id/cancel` (Customer Protected)
 
 ```bash
-curl -X PATCH "http://localhost:4000/api/orders/cm4x9ord0001.../cancel" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/orders/cm4x9ord0001.../cancel" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "reason": "Ordered wrong size" }'
@@ -1240,10 +1240,10 @@ curl -X PATCH "http://localhost:4000/api/orders/cm4x9ord0001.../cancel" \
 ### `GET /api/admin/orders/:id` & `PATCH /api/admin/orders/:id/status` (Admin)
 
 ```bash
-curl -X GET "http://localhost:4000/api/admin/orders/cm4x9ord0001..." \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/orders/cm4x9ord0001..." \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 
-curl -X PATCH "http://localhost:4000/api/admin/orders/cm4x9ord0001.../status" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/orders/cm4x9ord0001.../status" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1265,27 +1265,27 @@ curl -X PATCH "http://localhost:4000/api/admin/orders/cm4x9ord0001.../status" \
 
 ```bash
 # Public: Approved reviews for a product
-curl -X GET "http://localhost:4000/api/products/<PRODUCT_ID>/reviews"
+curl -X GET "https://dzone-backend.onrender.com/api/products/<PRODUCT_ID>/reviews"
 
 # Public: Featured reviews
-curl -X GET "http://localhost:4000/api/reviews/featured?store=dream-moto&limit=6"
+curl -X GET "https://dzone-backend.onrender.com/api/reviews/featured?store=dream-moto&limit=6"
 
 # Customer/Public: Submit review
-curl -X POST "http://localhost:4000/api/products/<PRODUCT_ID>/reviews" \
+curl -X POST "https://dzone-backend.onrender.com/api/products/<PRODUCT_ID>/reviews" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "rating": 5, "title": "Quiet on highways", "comment": "Great aerodynamics." }'
 
 # Admin: List / Moderate / Delete reviews (requires reviews_moderate permission)
-curl -X GET "http://localhost:4000/api/admin/reviews?store=dream-moto&status=PENDING" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/reviews?store=dream-moto&status=PENDING" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 
-curl -X PATCH "http://localhost:4000/api/admin/reviews/<REVIEW_ID>" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/reviews/<REVIEW_ID>" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "status": "APPROVED", "isFeatured": true }'
 
-curl -X DELETE "http://localhost:4000/api/admin/reviews/<REVIEW_ID>" \
+curl -X DELETE "https://dzone-backend.onrender.com/api/admin/reviews/<REVIEW_ID>" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
@@ -1294,20 +1294,20 @@ curl -X DELETE "http://localhost:4000/api/admin/reviews/<REVIEW_ID>" \
 ## 18. Wishlist (`/api/wishlist`)
 
 ```bash
-curl -X GET "http://localhost:4000/api/wishlist?store=dream-moto" \
+curl -X GET "https://dzone-backend.onrender.com/api/wishlist?store=dream-moto" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 
-curl -X POST "http://localhost:4000/api/wishlist/toggle" \
+curl -X POST "https://dzone-backend.onrender.com/api/wishlist/toggle" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "productId": "<PRODUCT_ID>" }'
 
-curl -X POST "http://localhost:4000/api/wishlist/sync" \
+curl -X POST "https://dzone-backend.onrender.com/api/wishlist/sync" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "productIds": ["<PRODUCT_ID_1>", "<PRODUCT_ID_2>"] }'
 
-curl -X DELETE "http://localhost:4000/api/wishlist/<PRODUCT_ID>" \
+curl -X DELETE "https://dzone-backend.onrender.com/api/wishlist/<PRODUCT_ID>" \
   -H "Authorization: Bearer <CUSTOMER_TOKEN>"
 ```
 
@@ -1317,16 +1317,16 @@ curl -X DELETE "http://localhost:4000/api/wishlist/<PRODUCT_ID>" \
 
 ```bash
 # Admin: Analytics Overview
-curl -X GET "http://localhost:4000/api/admin/analytics/overview?store=dream-moto&days=30" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/analytics/overview?store=dream-moto&days=30" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 
 # Admin: Export Orders CSV
-curl -X GET "http://localhost:4000/api/admin/orders/export?store=dream-moto" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/orders/export?store=dream-moto" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -o orders.csv
 
 # Public: Submit Contact Form
-curl -X POST "http://localhost:4000/api/contact" \
+curl -X POST "https://dzone-backend.onrender.com/api/contact" \
   -H "Content-Type: application/json" \
   -d '{
     "store": "dream-moto",
@@ -1337,11 +1337,50 @@ curl -X POST "http://localhost:4000/api/contact" \
   }'
 
 # Admin: List & Update Contact Inquiries
-curl -X GET "http://localhost:4000/api/admin/contacts?status=NEW" \
+curl -X GET "https://dzone-backend.onrender.com/api/admin/contacts?status=NEW" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 
-curl -X PATCH "http://localhost:4000/api/admin/contacts/<INQUIRY_ID>" \
+curl -X PATCH "https://dzone-backend.onrender.com/api/admin/contacts/<INQUIRY_ID>" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{ "status": "RESOLVED" }'
+```
+
+---
+
+## 20. Server-Side Cart (`/api/cart`)
+
+> Accepts either `Authorization: Bearer <CUSTOMER_TOKEN>` or `x-cart-id: <GUEST_CART_ID>` header.
+
+```bash
+# Get Cart (with live stock, unitPrice, subtotal, storeSubtotals)
+curl -X GET "http://localhost:4000/api/cart" \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>"
+
+# Add Item to Cart (or use -H "x-cart-id: guest-123" for guests)
+curl -X POST "http://localhost:4000/api/cart/items" \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{ "productId": "<PRODUCT_ID>", "size": "M", "color": "Matte Black", "qty": 2 }'
+
+# Update Item Quantity (removes item if qty <= 0)
+curl -X PATCH "http://localhost:4000/api/cart/items/<ITEM_ID>" \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{ "qty": 1 }'
+
+# Remove Single Item
+curl -X DELETE "http://localhost:4000/api/cart/items/<ITEM_ID>" \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>"
+
+# Clear Cart
+curl -X DELETE "http://localhost:4000/api/cart" \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>"
+
+# Merge Guest Cart / localStorage Items on Login
+curl -X POST "http://localhost:4000/api/cart/merge" \
+  -H "Authorization: Bearer <CUSTOMER_TOKEN>" \
+  -H "x-cart-id: guest-123" \
+  -H "Content-Type: application/json" \
+  -d '{ "items": [{ "productId": "<PRODUCT_ID>", "qty": 1 }] }'
 ```

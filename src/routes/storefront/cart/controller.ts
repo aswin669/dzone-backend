@@ -1,0 +1,180 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+
+import type { CartIdentity } from '../../../domain/types/cart';
+import {
+  type JwtPayload,
+  optionalAuth,
+  requireAuth,
+} from '../../../middleware/auth';
+import { BadRequestError } from '../../../utils/errors';
+import {
+  addCartItemBodySchema,
+  cartItemIdParamSchema,
+  cartQuerySchema,
+  mergeCartBodySchema,
+  updateCartItemQtyBodySchema,
+} from './dto';
+
+function resolveCartIdentity(request: FastifyRequest): CartIdentity {
+  const user = request.user as JwtPayload | undefined;
+  const rawGuestId = request.headers['x-cart-id'];
+  const guestId =
+    typeof rawGuestId === 'string' && rawGuestId.trim().length > 0
+      ? rawGuestId.trim()
+      : null;
+
+  return {
+    userId: user?.sub ?? null,
+    guestId,
+  };
+}
+
+const storefrontCartController: FastifyPluginAsync = async (fastify) => {
+  fastify.get(
+    '/',
+    {
+      preHandler: [optionalAuth],
+      schema: {
+        tags: ['Storefront Cart'],
+        summary: 'Get authenticated or guest (x-cart-id) cart with live product/variant details',
+      },
+    },
+    async (request, reply) => {
+      const query = cartQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        throw new BadRequestError('Invalid query parameters', query.error.flatten());
+      }
+
+      const cart = await fastify.di.cartService.getCart(
+        resolveCartIdentity(request),
+        query.data.store,
+      );
+      return reply.status(200).send({ status: 'success', data: cart });
+    },
+  );
+
+  fastify.post(
+    '/items',
+    {
+      preHandler: [optionalAuth],
+      schema: {
+        tags: ['Storefront Cart'],
+        summary: 'Add an item to cart (validates variant/product stock)',
+      },
+    },
+    async (request, reply) => {
+      const body = addCartItemBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid cart item payload', body.error.flatten());
+      }
+
+      const cart = await fastify.di.cartService.addItem(
+        resolveCartIdentity(request),
+        body.data,
+      );
+      return reply.status(201).send({ status: 'success', data: cart });
+    },
+  );
+
+  fastify.patch(
+    '/items/:itemId',
+    {
+      preHandler: [optionalAuth],
+      schema: {
+        tags: ['Storefront Cart'],
+        summary: 'Update cart item quantity (removes item if qty <= 0)',
+      },
+    },
+    async (request, reply) => {
+      const params = cartItemIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid cart item ID', params.error.flatten());
+      }
+      const body = updateCartItemQtyBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid quantity payload', body.error.flatten());
+      }
+
+      const cart = await fastify.di.cartService.updateItemQty(
+        resolveCartIdentity(request),
+        params.data.itemId,
+        body.data.qty,
+      );
+      return reply.status(200).send({ status: 'success', data: cart });
+    },
+  );
+
+  fastify.delete(
+    '/items/:itemId',
+    {
+      preHandler: [optionalAuth],
+      schema: {
+        tags: ['Storefront Cart'],
+        summary: 'Remove a single line item from cart',
+      },
+    },
+    async (request, reply) => {
+      const params = cartItemIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid cart item ID', params.error.flatten());
+      }
+
+      const cart = await fastify.di.cartService.removeItem(
+        resolveCartIdentity(request),
+        params.data.itemId,
+      );
+      return reply.status(200).send({ status: 'success', data: cart });
+    },
+  );
+
+  fastify.delete(
+    '/',
+    {
+      preHandler: [optionalAuth],
+      schema: {
+        tags: ['Storefront Cart'],
+        summary: 'Clear all items in cart',
+      },
+    },
+    async (request, reply) => {
+      const cart = await fastify.di.cartService.clearCart(
+        resolveCartIdentity(request),
+      );
+      return reply.status(200).send({ status: 'success', data: cart });
+    },
+  );
+
+  fastify.post(
+    '/merge',
+    {
+      preHandler: [requireAuth],
+      schema: {
+        tags: ['Storefront Cart'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Merge guest x-cart-id or localStorage items into customer cart',
+      },
+    },
+    async (request, reply) => {
+      const body = mergeCartBodySchema.safeParse(request.body ?? {});
+      if (!body.success) {
+        throw new BadRequestError('Invalid merge payload', body.error.flatten());
+      }
+
+      const user = request.user as JwtPayload;
+      const rawGuestId = request.headers['x-cart-id'];
+      const guestId =
+        typeof rawGuestId === 'string' && rawGuestId.trim().length > 0
+          ? rawGuestId.trim()
+          : null;
+
+      const cart = await fastify.di.cartService.mergeCart(
+        user.sub,
+        guestId,
+        body.data.items ?? [],
+      );
+      return reply.status(200).send({ status: 'success', data: cart });
+    },
+  );
+};
+
+export default storefrontCartController;

@@ -31,9 +31,16 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
       }
 
       const user = request.user as JwtPayload | undefined;
+      const rawGuestId = request.headers['x-cart-id'];
+      const guestCartId =
+        typeof rawGuestId === 'string' && rawGuestId.trim().length > 0
+          ? rawGuestId.trim()
+          : null;
+
       const result = await fastify.di.orderService.placeOrder(
         user?.sub ?? null,
         body.data,
+        guestCartId,
       );
 
       return reply.status(201).send({

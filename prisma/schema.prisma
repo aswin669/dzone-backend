@@ -96,6 +96,7 @@ model User {
   orders    Order[]
   reviews   Review[]
   wishlist  WishlistItem[]
+  cart      Cart?
 
   @@index([role, status])
   @@map("users")
@@ -176,6 +177,7 @@ model Product {
   limitedDeals LimitedDeal[]
   reviews      Review[]
   wishlist     WishlistItem[]
+  cartItems    CartItem[]
 
   @@unique([store, slug])
   @@index([store, status])
@@ -427,4 +429,33 @@ model ContactInquiry {
 
   @@index([store, status])
   @@map("contact_inquiries")
+}
+
+model Cart {
+  id        String     @id @default(cuid())
+  userId    String?    @unique
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestId   String?    @unique
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size      String?
+  color     String?
+  qty       Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([productId])
+  @@map("cart_items")
 }

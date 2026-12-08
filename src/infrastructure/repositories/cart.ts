@@ -1,0 +1,302 @@
+import { CartItem, Product, ProductVariant } from '@prisma/client';
+
+import type {
+  ICartRepository,
+  StoredCartItem,
+} from '../../domain/repositories/ICartRepository';
+import type {
+  CartEntity,
+  CartIdentity,
+  CartItemEntity,
+} from '../../domain/types/cart';
+import type { StoreSlug } from '../../domain/types/catalog';
+import { fromPrismaStore } from '../../utils/store';
+import type { PrismaTransactionClient } from '../../utils/transaction';
+import { prisma } from '../prisma';
+
+type HydratedCartItemRow = CartItem & {
+  product: Product & { variants: ProductVariant[] };
+};
+
+function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
+  const product = row.product;
+  const variants = product.variants ?? [];
+  let unitPrice = Number(product.price);
+  let availableStock = product.stock;
+
+  if (variants.length > 0 && (row.size !== null || row.color !== null)) {
+    const matched = variants.find(
+      (v) =>
+        (row.size === null || v.size === row.size) &&
+        (row.color === null || v.color === row.color),
+    );
+    if (matched) {
+      availableStock = matched.stock;
+      if (matched.price !== null) {
+        unitPrice = Number(matched.price);
+      }
+    } else {
+      availableStock = 0;
+    }
+  }
+
+  if (product.status !== 'Active') {
+    availableStock = 0;
+  }
+
+  const lineTotal = Number((unitPrice * row.qty).toFixed(2));
+
+  return {
+    id: row.id,
+    cartId: row.cartId,
+    productId: row.productId,
+    size: row.size,
+    color: row.color,
+    qty: row.qty,
+    unitPrice,
+    lineTotal,
+    availableStock,
+    inStock: availableStock >= row.qty && row.qty > 0,
+    product: {
+      id: product.id,
+      store: fromPrismaStore(product.store),
+      name: product.name,
+      slug: product.slug,
+      image: product.image,
+      price: Number(product.price),
+      oldPrice: product.oldPrice !== null ? Number(product.oldPrice) : null,
+      discount: product.discount,
+      status: product.status,
+    },
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export class CartRepository implements ICartRepository {
+  async findCartId(
+    identity: CartIdentity,
+    tx?: PrismaTransactionClient,
+  ): Promise<string | null> {
+    const client = tx ?? prisma;
+    if (identity.userId) {
+      const cart = await client.cart.findUnique({
+        where: { userId: identity.userId },
+        select: { id: true },
+      });
+      return cart ? cart.id : null;
+    }
+    if (identity.guestId) {
+      const cart = await client.cart.findUnique({
+        where: { guestId: identity.guestId },
+        select: { id: true },
+      });
+      return cart ? cart.id : null;
+    }
+    return null;
+  }
+
+  async findOrCreateCartId(
+    identity: CartIdentity,
+    tx?: PrismaTransactionClient,
+  ): Promise<string> {
+    const client = tx ?? prisma;
+    const existingId = await this.findCartId(identity, client);
+    if (existingId) return existingId;
+
+    const created = await client.cart.create({
+      data: {
+        ...(identity.userId
+          ? { userId: identity.userId }
+          : { guestId: identity.guestId }),
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  async getHydratedCart(
+    identity: CartIdentity,
+    store?: StoreSlug,
+    tx?: PrismaTransactionClient,
+  ): Promise<CartEntity> {
+    const client = tx ?? prisma;
+    const cart = identity.userId
+      ? await client.cart.findUnique({
+          where: { userId: identity.userId },
+          include: {
+            items: {
+              include: { product: { include: { variants: true } } },
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        })
+      : identity.guestId
+        ? await client.cart.findUnique({
+            where: { guestId: identity.guestId },
+            include: {
+              items: {
+                include: { product: { include: { variants: true } } },
+                orderBy: { createdAt: 'asc' },
+              },
+            },
+          })
+        : null;
+
+    if (!cart) {
+      return {
+        id: null,
+        userId: identity.userId,
+        guestId: identity.guestId,
+        items: [],
+        itemCount: 0,
+        subtotal: 0,
+        storeSubtotals: { 'dream-moto': 0, 'dream-decore': 0 },
+      };
+    }
+
+    const mapped = cart.items.map(mapCartItem);
+    const filtered = store
+      ? mapped.filter((i) => i.product.store === store)
+      : mapped;
+
+    const storeSubtotals = { 'dream-moto': 0, 'dream-decore': 0 };
+    for (const item of filtered) {
+      storeSubtotals[item.product.store] = Number(
+        (storeSubtotals[item.product.store] + item.lineTotal).toFixed(2),
+      );
+    }
+
+    const subtotal = Number(
+      filtered.reduce((sum, i) => sum + i.lineTotal, 0).toFixed(2),
+    );
+    const itemCount = filtered.reduce((sum, i) => sum + i.qty, 0);
+
+    return {
+      id: cart.id,
+      userId: cart.userId,
+      guestId: cart.guestId,
+      items: filtered,
+      itemCount,
+      subtotal,
+      storeSubtotals,
+    };
+  }
+
+  async findItemById(
+    itemId: string,
+    cartId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<StoredCartItem | null> {
+    const client = tx ?? prisma;
+    return client.cartItem.findFirst({
+      where: { id: itemId, cartId },
+      select: {
+        id: true,
+        cartId: true,
+        productId: true,
+        size: true,
+        color: true,
+        qty: true,
+      },
+    });
+  }
+
+  async findItemByKey(
+    cartId: string,
+    productId: string,
+    size: string | null,
+    color: string | null,
+    tx?: PrismaTransactionClient,
+  ): Promise<StoredCartItem | null> {
+    const client = tx ?? prisma;
+    return client.cartItem.findFirst({
+      where: { cartId, productId, size, color },
+      select: {
+        id: true,
+        cartId: true,
+        productId: true,
+        size: true,
+        color: true,
+        qty: true,
+      },
+    });
+  }
+
+  async createItem(
+    data: {
+      cartId: string;
+      productId: string;
+      size: string | null;
+      color: string | null;
+      qty: number;
+    },
+    tx?: PrismaTransactionClient,
+  ): Promise<StoredCartItem> {
+    const client = tx ?? prisma;
+    return client.cartItem.create({
+      data,
+      select: {
+        id: true,
+        cartId: true,
+        productId: true,
+        size: true,
+        color: true,
+        qty: true,
+      },
+    });
+  }
+
+  async updateItemQty(
+    itemId: string,
+    qty: number,
+    tx?: PrismaTransactionClient,
+  ): Promise<StoredCartItem> {
+    const client = tx ?? prisma;
+    return client.cartItem.update({
+      where: { id: itemId },
+      data: { qty },
+      select: {
+        id: true,
+        cartId: true,
+        productId: true,
+        size: true,
+        color: true,
+        qty: true,
+      },
+    });
+  }
+
+  async deleteItem(itemId: string, tx?: PrismaTransactionClient): Promise<void> {
+    const client = tx ?? prisma;
+    await client.cartItem.delete({ where: { id: itemId } });
+  }
+
+  async clearCart(cartId: string, tx?: PrismaTransactionClient): Promise<void> {
+    const client = tx ?? prisma;
+    await client.cartItem.deleteMany({ where: { cartId } });
+  }
+
+  async deleteCart(cartId: string, tx?: PrismaTransactionClient): Promise<void> {
+    const client = tx ?? prisma;
+    await client.cart.delete({ where: { id: cartId } });
+  }
+
+  async listRawItems(
+    cartId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<StoredCartItem[]> {
+    const client = tx ?? prisma;
+    return client.cartItem.findMany({
+      where: { cartId },
+      select: {
+        id: true,
+        cartId: true,
+        productId: true,
+        size: true,
+        color: true,
+        qty: true,
+      },
+    });
+  }
+}
