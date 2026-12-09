@@ -8,6 +8,10 @@ const config: Config = {
   setupFiles: ['<rootDir>/test/env-setup.ts'],
   testTimeout: 30000,
   verbose: true,
+  transform: {
+    '^.+\\.[tj]s$': ['ts-jest', { tsconfig: { allowJs: true } }],
+  },
+  transformIgnorePatterns: ['/node_modules/(?!.*content-disposition)'],
 };
 
 export default config;
