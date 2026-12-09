@@ -9,7 +9,13 @@ export interface AuthUserInfo {
 
 export interface LoginResult {
   accessToken: string;
+  refreshToken: string;
   user: AuthUserInfo;
+}
+
+export interface TokenPair {
+  accessToken: string;
+  refreshToken: string;
 }
 
 export interface IAuthService {

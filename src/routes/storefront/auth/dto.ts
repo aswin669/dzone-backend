@@ -22,3 +22,7 @@ export const resetPasswordBodySchema = z.object({
     .min(8, 'Password must be at least 8 characters')
     .max(128),
 });
+
+export const refreshTokenBodySchema = z.object({
+  refreshToken: z.string().trim().min(1, 'Refresh token is required'),
+});

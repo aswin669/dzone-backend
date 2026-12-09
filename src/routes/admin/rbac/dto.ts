@@ -9,6 +9,10 @@ export const adminLoginBodySchema = z.object({
   password: z.string().min(1),
 });
 
+export const refreshTokenBodySchema = z.object({
+  refreshToken: z.string().trim().min(1, 'Refresh token is required'),
+});
+
 export const createAdminRoleBodySchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).nullable().optional(),

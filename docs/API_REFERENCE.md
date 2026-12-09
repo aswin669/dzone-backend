@@ -52,12 +52,72 @@ curl -X POST "https://dzone-backend.onrender.com/api/admin/auth/login" \
   "status": "success",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
     "user": {
       "id": "b1f2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "email": "admin@dzone.local",
       "name": "D-Zone Admin",
       "role": "ADMIN"
     }
+  }
+}
+```
+
+### `POST /api/admin/auth/refresh`
+
+Exchanges a refresh token for a new access + refresh token pair (old refresh token is revoked — rotation). Public endpoint, no `Authorization` header needed.
+
+**Request Body**
+```json
+{
+  "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0"
+}
+```
+
+**cURL**
+```bash
+curl -X POST "https://dzone-backend.onrender.com/api/admin/auth/refresh" \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken":"<REFRESH_TOKEN>"}'
+```
+
+**Response (`200 OK`)**
+```json
+{
+  "status": "success",
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refreshToken": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+  }
+}
+```
+
+**Errors**: `400` missing `refreshToken`, `401` invalid / expired / already-rotated token.
+
+### `POST /api/admin/auth/logout`
+
+Revokes a refresh token so it can no longer be exchanged. Public endpoint; idempotent (returns success even if the token is already revoked or unknown).
+
+**Request Body**
+```json
+{
+  "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0"
+}
+```
+
+**cURL**
+```bash
+curl -X POST "https://dzone-backend.onrender.com/api/admin/auth/logout" \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken":"<REFRESH_TOKEN>"}'
+```
+
+**Response (`200 OK`)**
+```json
+{
+  "status": "success",
+  "data": {
+    "message": "Logged out successfully"
   }
 }
 ```
@@ -808,6 +868,7 @@ curl -X POST "https://dzone-backend.onrender.com/api/auth/register" \
   "status": "success",
   "data": {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
     "user": {
       "id": "cm4x9abc00000...",
       "email": "rider@dzone.test",
@@ -827,6 +888,82 @@ curl -X POST "https://dzone-backend.onrender.com/api/auth/login" \
     "email": "rider@dzone.test",
     "password": "Password123!"
   }'
+```
+
+**Response (`200 OK`)**
+```json
+{
+  "status": "success",
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
+    "user": {
+      "id": "cm4x9abc00000...",
+      "email": "rider@dzone.test",
+      "name": "Aarav Rider",
+      "role": "USER"
+    }
+  }
+}
+```
+
+### `POST /api/auth/refresh`
+
+Exchanges a refresh token for a new access + refresh token pair (old refresh token is revoked — rotation). Public endpoint, no `Authorization` header needed.
+
+**Request Body**
+```json
+{
+  "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0"
+}
+```
+
+**cURL**
+```bash
+curl -X POST "https://dzone-backend.onrender.com/api/auth/refresh" \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken":"<REFRESH_TOKEN>"}'
+```
+
+**Response (`200 OK`)**
+```json
+{
+  "status": "success",
+  "data": {
+    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "refreshToken": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+  }
+}
+```
+
+**Errors**: `400` missing `refreshToken`, `401` invalid / expired / already-rotated token.
+
+### `POST /api/auth/logout`
+
+Revokes a refresh token so it can no longer be exchanged. Public endpoint; idempotent (returns success even if the token is already revoked or unknown).
+
+**Request Body**
+```json
+{
+  "refreshToken": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0"
+}
+```
+
+**cURL**
+```bash
+curl -X POST "https://dzone-backend.onrender.com/api/auth/logout" \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken":"<REFRESH_TOKEN>"}'
+```
+
+**Response (`200 OK`)**
+```json
+{
+  "status": "success",
+  "data": {
+    "message": "Logged out successfully"
+  }
+}
 ```
 
 ---

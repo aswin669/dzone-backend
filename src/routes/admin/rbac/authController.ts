@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 
 import { requireAdmin } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
-import { adminLoginBodySchema } from './dto';
+import { adminLoginBodySchema, refreshTokenBodySchema } from './dto';
 
 const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
@@ -37,6 +37,62 @@ const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
               ? request.headers['user-agent']
               : null,
         },
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/refresh',
+    {
+      schema: {
+        tags: ['Admin Auth'],
+        summary: 'Exchange a refresh token for a new access + refresh token pair',
+        body: {
+          type: 'object',
+          required: ['refreshToken'],
+          properties: {
+            refreshToken: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = refreshTokenBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid refresh payload', body.error.flatten());
+      }
+
+      const result = await fastify.di.adminRbacService.refresh(
+        body.data.refreshToken,
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/logout',
+    {
+      schema: {
+        tags: ['Admin Auth'],
+        summary: 'Revoke a refresh token (logout)',
+        body: {
+          type: 'object',
+          required: ['refreshToken'],
+          properties: {
+            refreshToken: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = refreshTokenBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid logout payload', body.error.flatten());
+      }
+
+      const result = await fastify.di.adminRbacService.logout(
+        body.data.refreshToken,
       );
       return reply.status(200).send({ status: 'success', data: result });
     },

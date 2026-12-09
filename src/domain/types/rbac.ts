@@ -28,5 +28,11 @@ export type SafeAdminUser = Omit<AdminUserEntity, 'passwordHash'>;
 
 export interface AdminLoginResult {
   accessToken: string;
+  refreshToken: string;
   admin: SafeAdminUser;
+}
+
+export interface AdminTokenPair {
+  accessToken: string;
+  refreshToken: string;
 }

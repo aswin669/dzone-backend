@@ -7,6 +7,7 @@ import type {
   UpdateAdminUserData,
 } from '../../../domain/repositories/IAdminRbacRepository';
 import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
+import type { IRefreshTokenRepository } from '../../../domain/repositories/IRefreshTokenRepository';
 import type {
   CreateAdminOperatorInput,
   IAdminRbacService,
@@ -15,6 +16,7 @@ import type {
 import type {
   AdminLoginResult,
   AdminRoleEntity,
+  AdminTokenPair,
   SafeAdminUser,
 } from '../../../domain/types/rbac';
 import {
@@ -24,6 +26,10 @@ import {
   NotFoundError,
   UnauthorizedError,
 } from '../../../utils/errors';
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+} from '../../../utils/refreshToken';
 
 export class AdminRbacService implements IAdminRbacService {
   constructor(
@@ -34,6 +40,7 @@ export class AdminRbacService implements IAdminRbacService {
       role: string;
       type: 'ADMIN';
     }) => string,
+    private readonly refreshTokenRepo: IRefreshTokenRepository,
     private readonly auditRepo?: IAuditAndOperationsRepository,
   ) {}
 
@@ -107,11 +114,66 @@ export class AdminRbacService implements IAdminRbacService {
       type: 'ADMIN',
     });
 
+    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+    await this.refreshTokenRepo.create({
+      tokenHash,
+      adminUserId: admin.id,
+      expiresAt,
+    });
+
     const { passwordHash: _passwordHash, ...safeAdmin } = admin;
     return {
       accessToken,
+      refreshToken: rawToken,
       admin: safeAdmin,
     };
+  }
+
+  async refresh(refreshToken: string): Promise<AdminTokenPair> {
+    const stored = await this.refreshTokenRepo.findByHash(
+      hashRefreshToken(refreshToken),
+    );
+    if (
+      !stored ||
+      !stored.adminUserId ||
+      stored.revokedAt !== null ||
+      stored.expiresAt <= new Date()
+    ) {
+      throw new UnauthorizedError('Invalid or expired refresh token');
+    }
+
+    const admin = await this.rbacRepo.findUserById(stored.adminUserId);
+    if (!admin || admin.status !== 'ACTIVE') {
+      throw new UnauthorizedError('Invalid or expired refresh token');
+    }
+
+    await this.refreshTokenRepo.revoke(stored.id);
+
+    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+    await this.refreshTokenRepo.create({
+      tokenHash,
+      adminUserId: admin.id,
+      expiresAt,
+    });
+
+    const accessToken = this.signJwt({
+      sub: admin.id,
+      email: admin.email,
+      role: admin.role.name,
+      type: 'ADMIN',
+    });
+
+    return { accessToken, refreshToken: rawToken };
+  }
+
+  async logout(refreshToken: string): Promise<{ message: string }> {
+    const stored = await this.refreshTokenRepo.findByHash(
+      hashRefreshToken(refreshToken),
+    );
+    if (stored && stored.adminUserId && !stored.revokedAt) {
+      await this.refreshTokenRepo.revoke(stored.id);
+    }
+    return { message: 'Logged out successfully' };
   }
 
   async getMe(adminId: string): Promise<SafeAdminUser> {

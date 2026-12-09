@@ -92,14 +92,31 @@ model User {
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  addresses Address[]
-  orders    Order[]
-  reviews   Review[]
-  wishlist  WishlistItem[]
-  cart      Cart?
+  addresses     Address[]
+  orders        Order[]
+  reviews       Review[]
+  wishlist      WishlistItem[]
+  cart          Cart?
+  refreshTokens RefreshToken[]
 
   @@index([role, status])
   @@map("users")
+}
+
+model RefreshToken {
+  id          String     @id @default(cuid())
+  tokenHash   String     @unique
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminUserId String?
+  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([userId])
+  @@index([adminUserId])
+  @@map("refresh_tokens")
 }
 
 model Address {
@@ -353,8 +370,9 @@ model AdminUser {
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
 
-  auditLogs    AdminAuditLog[]
-  loginHistory AdminLoginHistory[]
+  auditLogs     AdminAuditLog[]
+  loginHistory  AdminLoginHistory[]
+  refreshTokens RefreshToken[]
 
   @@index([roleId, status])
   @@map("admin_users")

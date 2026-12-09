@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 
 import type { IUserRepository } from '../../../domain/repositories/IUserRepository';
-import type { LoginResult } from '../../../domain/services/IAuthService';
+import type { IRefreshTokenRepository } from '../../../domain/repositories/IRefreshTokenRepository';
+import type { LoginResult, TokenPair } from '../../../domain/services/IAuthService';
 import type {
   ICustomerAuthService,
   RegisterCustomerInput,
@@ -14,10 +15,15 @@ import {
   ConflictError,
   UnauthorizedError,
 } from '../../../utils/errors';
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+} from '../../../utils/refreshToken';
 
 export class CustomerAuthService implements ICustomerAuthService {
   constructor(
     private readonly userRepo: IUserRepository,
+    private readonly refreshTokenRepo: IRefreshTokenRepository,
     private readonly signJwt: (payload: {
       sub: string;
       email: string;
@@ -48,8 +54,16 @@ export class CustomerAuthService implements ICustomerAuthService {
       role: user.role,
     });
 
+    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+    await this.refreshTokenRepo.create({
+      tokenHash,
+      userId: user.id,
+      expiresAt,
+    });
+
     return {
       accessToken,
+      refreshToken: rawToken,
       user: {
         id: user.id,
         email: user.email,
@@ -77,8 +91,16 @@ export class CustomerAuthService implements ICustomerAuthService {
       role: user.role,
     });
 
+    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+    await this.refreshTokenRepo.create({
+      tokenHash,
+      userId: user.id,
+      expiresAt,
+    });
+
     return {
       accessToken,
+      refreshToken: rawToken,
       user: {
         id: user.id,
         email: user.email,
@@ -86,6 +108,52 @@ export class CustomerAuthService implements ICustomerAuthService {
         role: user.role,
       },
     };
+  }
+
+  async refresh(refreshToken: string): Promise<TokenPair> {
+    const stored = await this.refreshTokenRepo.findByHash(
+      hashRefreshToken(refreshToken),
+    );
+    if (
+      !stored ||
+      !stored.userId ||
+      stored.revokedAt !== null ||
+      stored.expiresAt <= new Date()
+    ) {
+      throw new UnauthorizedError('Invalid or expired refresh token');
+    }
+
+    const user = await this.userRepo.findById(stored.userId);
+    if (!user) {
+      throw new UnauthorizedError('Invalid or expired refresh token');
+    }
+
+    await this.refreshTokenRepo.revoke(stored.id);
+
+    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+    await this.refreshTokenRepo.create({
+      tokenHash,
+      userId: user.id,
+      expiresAt,
+    });
+
+    const accessToken = this.signJwt({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    });
+
+    return { accessToken, refreshToken: rawToken };
+  }
+
+  async logout(refreshToken: string): Promise<{ message: string }> {
+    const stored = await this.refreshTokenRepo.findByHash(
+      hashRefreshToken(refreshToken),
+    );
+    if (stored && stored.userId && !stored.revokedAt) {
+      await this.refreshTokenRepo.revoke(stored.id);
+    }
+    return { message: 'Logged out successfully' };
   }
 
   async forgotPassword(email: string): Promise<{ message: string }> {

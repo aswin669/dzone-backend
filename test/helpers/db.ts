@@ -1,6 +1,7 @@
 import { prisma } from '../../src/infrastructure/prisma';
 
 export async function resetDatabase(): Promise<void> {
+  await prisma.refreshToken.deleteMany();
   await prisma.adminNotification.deleteMany();
   await prisma.adminLoginHistory.deleteMany();
   await prisma.adminAuditLog.deleteMany();

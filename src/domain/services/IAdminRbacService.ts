@@ -7,6 +7,7 @@ import type {
   AdminLoginResult,
   AdminRoleEntity,
   AdminStatus,
+  AdminTokenPair,
   SafeAdminUser,
 } from '../types/rbac';
 
@@ -30,6 +31,8 @@ export interface IAdminRbacService {
     password: string,
     meta?: LoginRequestMeta,
   ): Promise<AdminLoginResult>;
+  refresh(refreshToken: string): Promise<AdminTokenPair>;
+  logout(refreshToken: string): Promise<{ message: string }>;
   getMe(adminId: string): Promise<SafeAdminUser>;
   listRoles(): Promise<AdminRoleEntity[]>;
   createRole(input: CreateAdminRoleData): Promise<AdminRoleEntity>;

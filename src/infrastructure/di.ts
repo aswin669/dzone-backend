@@ -14,6 +14,7 @@ import type { ICouponRepository } from '../domain/repositories/ICouponRepository
 import type { IMarketingRepository } from '../domain/repositories/IMarketingRepository';
 import type { IOrderRepository } from '../domain/repositories/IOrderRepository';
 import type { IProductRepository } from '../domain/repositories/IProductRepository';
+import type { IRefreshTokenRepository } from '../domain/repositories/IRefreshTokenRepository';
 import type { IReviewRepository } from '../domain/repositories/IReviewRepository';
 import type { IStoreSettingsRepository } from '../domain/repositories/IStoreSettingsRepository';
 import type { IUserRepository } from '../domain/repositories/IUserRepository';
@@ -71,6 +72,7 @@ import { CouponRepository } from './repositories/coupon';
 import { MarketingRepository } from './repositories/marketing';
 import { OrderRepository } from './repositories/order';
 import { ProductRepository } from './repositories/product';
+import { RefreshTokenRepository } from './repositories/refreshToken';
 import { ReviewRepository } from './repositories/review';
 import { StoreSettingsRepository } from './repositories/storeSettings';
 import { UserRepository } from './repositories/user';
@@ -86,6 +88,7 @@ export interface DiContainer {
   marketingRepo: IMarketingRepository;
   couponRepo: ICouponRepository;
   adminRbacRepo: IAdminRbacRepository;
+  refreshTokenRepo: IRefreshTokenRepository;
   adminCustomerRepo: IAdminCustomerRepository;
   storeSettingsRepo: IStoreSettingsRepository;
   addressRepo: IAddressRepository;
@@ -131,6 +134,7 @@ export function registerDi(fastify: FastifyInstance): void {
   const marketingRepo = new MarketingRepository();
   const couponRepo = new CouponRepository();
   const adminRbacRepo = new AdminRbacRepository();
+  const refreshTokenRepo = new RefreshTokenRepository();
   const adminCustomerRepo = new AdminCustomerRepository();
   const storeSettingsRepo = new StoreSettingsRepository();
   const addressRepo = new AddressRepository();
@@ -181,10 +185,12 @@ export function registerDi(fastify: FastifyInstance): void {
   const adminRbacService = new AdminRbacService(
     adminRbacRepo,
     (payload) => fastify.jwt.sign(payload, { expiresIn: '1d' }),
+    refreshTokenRepo,
     auditRepo,
   );
   const customerAuthService = new CustomerAuthService(
     userRepo,
+    refreshTokenRepo,
     (payload) => fastify.jwt.sign(payload),
     emailService,
     process.env.FRONTEND_URL ?? 'http://localhost:5173',
@@ -221,6 +227,7 @@ export function registerDi(fastify: FastifyInstance): void {
     marketingRepo,
     couponRepo,
     adminRbacRepo,
+    refreshTokenRepo,
     adminCustomerRepo,
     storeSettingsRepo,
     addressRepo,

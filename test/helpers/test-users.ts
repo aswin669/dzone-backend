@@ -8,6 +8,7 @@ import { resetDatabase } from './db';
 
 export interface AuthSession {
   accessToken: string;
+  refreshToken: string;
   userId: string;
   email: string;
   roleId: string;
@@ -45,6 +46,7 @@ export async function setupAdminUser(app: TestApp): Promise<AuthSession> {
 
   return {
     accessToken: res.body.data.accessToken as string,
+    refreshToken: res.body.data.refreshToken as string,
     userId: admin.id,
     email,
     roleId: role.id,

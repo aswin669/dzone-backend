@@ -5,6 +5,7 @@ import {
   customerLoginBodySchema,
   customerRegisterBodySchema,
   forgotPasswordBodySchema,
+  refreshTokenBodySchema,
   resetPasswordBodySchema,
 } from './dto';
 
@@ -62,6 +63,62 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
       const result = await fastify.di.customerAuthService.login(
         body.data.email,
         body.data.password,
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/refresh',
+    {
+      schema: {
+        tags: ['Storefront Auth'],
+        summary: 'Exchange a refresh token for a new access + refresh token pair',
+        body: {
+          type: 'object',
+          required: ['refreshToken'],
+          properties: {
+            refreshToken: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = refreshTokenBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid refresh payload', body.error.flatten());
+      }
+
+      const result = await fastify.di.customerAuthService.refresh(
+        body.data.refreshToken,
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/logout',
+    {
+      schema: {
+        tags: ['Storefront Auth'],
+        summary: 'Revoke a refresh token (logout)',
+        body: {
+          type: 'object',
+          required: ['refreshToken'],
+          properties: {
+            refreshToken: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const body = refreshTokenBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError('Invalid logout payload', body.error.flatten());
+      }
+
+      const result = await fastify.di.customerAuthService.logout(
+        body.data.refreshToken,
       );
       return reply.status(200).send({ status: 'success', data: result });
     },
