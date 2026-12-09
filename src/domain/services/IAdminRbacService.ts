@@ -19,8 +19,17 @@ export interface CreateAdminOperatorInput {
   status?: AdminStatus;
 }
 
+export interface LoginRequestMeta {
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
 export interface IAdminRbacService {
-  login(email: string, password: string): Promise<AdminLoginResult>;
+  login(
+    email: string,
+    password: string,
+    meta?: LoginRequestMeta,
+  ): Promise<AdminLoginResult>;
   getMe(adminId: string): Promise<SafeAdminUser>;
   listRoles(): Promise<AdminRoleEntity[]>;
   createRole(input: CreateAdminRoleData): Promise<AdminRoleEntity>;

@@ -30,6 +30,13 @@ const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
       const result = await fastify.di.adminRbacService.login(
         body.data.email,
         body.data.password,
+        {
+          ipAddress: request.ip,
+          userAgent:
+            typeof request.headers['user-agent'] === 'string'
+              ? request.headers['user-agent']
+              : null,
+        },
       );
       return reply.status(200).send({ status: 'success', data: result });
     },

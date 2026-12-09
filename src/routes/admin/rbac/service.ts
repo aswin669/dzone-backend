@@ -6,9 +6,11 @@ import type {
   UpdateAdminRoleData,
   UpdateAdminUserData,
 } from '../../../domain/repositories/IAdminRbacRepository';
+import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
 import type {
   CreateAdminOperatorInput,
   IAdminRbacService,
+  LoginRequestMeta,
 } from '../../../domain/services/IAdminRbacService';
 import type {
   AdminLoginResult,
@@ -32,26 +34,71 @@ export class AdminRbacService implements IAdminRbacService {
       role: string;
       type: 'ADMIN';
     }) => string,
+    private readonly auditRepo?: IAuditAndOperationsRepository,
   ) {}
 
-  async login(email: string, password: string): Promise<AdminLoginResult> {
-    const admin = await this.rbacRepo.findUserByEmail(
-      email.trim().toLowerCase(),
-    );
+  async login(
+    email: string,
+    password: string,
+    meta?: LoginRequestMeta,
+  ): Promise<AdminLoginResult> {
+    const normalizedEmail = email.trim().toLowerCase();
+    const admin = await this.rbacRepo.findUserByEmail(normalizedEmail);
     if (!admin) {
+      await this.auditRepo
+        ?.recordLoginAttempt({
+          email: normalizedEmail,
+          status: 'FAILED',
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+          failureReason: 'Account not found',
+        })
+        .catch(() => {});
       throw new UnauthorizedError('Invalid credentials');
     }
 
     const matches = await bcrypt.compare(password, admin.passwordHash);
     if (!matches) {
+      await this.auditRepo
+        ?.recordLoginAttempt({
+          email: normalizedEmail,
+          adminUserId: admin.id,
+          role: admin.role.name,
+          status: 'FAILED',
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+          failureReason: 'Invalid password',
+        })
+        .catch(() => {});
       throw new UnauthorizedError('Invalid credentials');
     }
 
     if (admin.status !== 'ACTIVE') {
+      await this.auditRepo
+        ?.recordLoginAttempt({
+          email: normalizedEmail,
+          adminUserId: admin.id,
+          role: admin.role.name,
+          status: 'FAILED',
+          ipAddress: meta?.ipAddress ?? null,
+          userAgent: meta?.userAgent ?? null,
+          failureReason: 'Account is inactive',
+        })
+        .catch(() => {});
       throw new ForbiddenError('Account is inactive');
     }
 
     await this.rbacRepo.updateLastLogin(admin.id);
+    await this.auditRepo
+      ?.recordLoginAttempt({
+        email: normalizedEmail,
+        adminUserId: admin.id,
+        role: admin.role.name,
+        status: 'SUCCESS',
+        ipAddress: meta?.ipAddress ?? null,
+        userAgent: meta?.userAgent ?? null,
+      })
+      .catch(() => {});
 
     const accessToken = this.signJwt({
       sub: admin.id,

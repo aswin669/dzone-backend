@@ -1,3 +1,4 @@
+import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
 import type { IContactRepository } from '../../../domain/repositories/IContactRepository';
 import type {
   CreateContactInput,
@@ -11,10 +12,23 @@ import type {
 import { NotFoundError } from '../../../utils/errors';
 
 export class ContactService implements IContactService {
-  constructor(private readonly contactRepo: IContactRepository) {}
+  constructor(
+    private readonly contactRepo: IContactRepository,
+    private readonly auditRepo?: IAuditAndOperationsRepository,
+  ) {}
 
   async submit(input: CreateContactInput): Promise<ContactInquiryEntity> {
-    return this.contactRepo.create(input);
+    const inquiry = await this.contactRepo.create(input);
+    await this.auditRepo
+      ?.createNotification({
+        store: inquiry.store,
+        type: 'CONTACT',
+        title: `New Contact Inquiry`,
+        message: `${inquiry.name}: ${inquiry.subject ?? inquiry.message.slice(0, 60)}`,
+        link: '/admin/contacts',
+      })
+      .catch(() => {});
+    return inquiry;
   }
 
   async listAdmin(filter: {

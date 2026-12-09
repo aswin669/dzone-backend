@@ -1384,3 +1384,55 @@ curl -X POST "http://localhost:4000/api/cart/merge" \
   -H "Content-Type: application/json" \
   -d '{ "items": [{ "productId": "<PRODUCT_ID>", "qty": 1 }] }'
 ```
+
+---
+
+## 21. Visitor Analytics, Dashboard, Audit Logs, Notifications & Global Search
+
+```bash
+# Public: Track Storefront Visitor Event
+curl -X POST "http://localhost:4000/api/analytics/track" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "store": "dream-moto",
+    "sessionId": "sess_9f8a7b6c",
+    "visitorId": "vis_12345abc",
+    "path": "/product/cm4x9moto0001",
+    "title": "Carbon Pro Helmet",
+    "referrer": "https://instagram.com",
+    "utmSource": "instagram",
+    "deviceType": "Mobile",
+    "durationSeconds": 45
+  }'
+
+# Admin: Visitor Analytics
+curl -X GET "http://localhost:4000/api/admin/analytics/visitors?store=dream-moto&days=30" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>"
+
+# Admin: Dashboard Time-Series & Breakdown
+curl -X GET "http://localhost:4000/api/admin/analytics/dashboard?store=dream-moto&range=daily&days=30" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>"
+
+# Super Admin: Audit Logs & Login History
+curl -X GET "http://localhost:4000/api/admin/audit-logs?page=1&limit=20" \
+  -H "Authorization: Bearer <SUPER_ADMIN_TOKEN>"
+
+curl -X GET "http://localhost:4000/api/admin/login-history?page=1&limit=20" \
+  -H "Authorization: Bearer <SUPER_ADMIN_TOKEN>"
+
+# Admin: Notifications Bell
+curl -X GET "http://localhost:4000/api/admin/notifications?store=dream-moto" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>"
+
+curl -X PATCH "http://localhost:4000/api/admin/notifications/<ID>/read" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>"
+
+curl -X POST "http://localhost:4000/api/admin/notifications/read-all" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{ "store": "dream-moto" }'
+
+# Admin: Global Search
+curl -X GET "http://localhost:4000/api/admin/search?q=helmet&store=dream-moto&limit=5" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>"
+```

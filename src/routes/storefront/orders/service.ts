@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 
+import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
 import type { ICartRepository } from '../../../domain/repositories/ICartRepository';
 import type {
   CreateOrderItemData,
@@ -31,6 +32,7 @@ export class OrderService implements IOrderService {
     private readonly orderRepo: IOrderRepository,
     private readonly productRepo: IProductRepository,
     private readonly cartRepo?: ICartRepository,
+    private readonly auditRepo?: IAuditAndOperationsRepository,
   ) {}
 
   async placeOrder(
@@ -162,6 +164,20 @@ export class OrderService implements IOrderService {
     const grandTotal = Number(
       createdOrders.reduce((sum, o) => sum + o.total, 0).toFixed(2),
     );
+
+    if (this.auditRepo) {
+      for (const order of createdOrders) {
+        await this.auditRepo
+          .createNotification({
+            store: order.store,
+            type: 'ORDER',
+            title: `New Order ${order.orderNumber}`,
+            message: `${order.customerName} placed an order worth ₹${order.total}`,
+            link: `/admin/orders/${order.id}`,
+          })
+          .catch(() => {});
+      }
+    }
 
     return {
       checkoutId: createdOrders[0].checkoutId!,

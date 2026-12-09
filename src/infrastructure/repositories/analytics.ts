@@ -14,6 +14,13 @@ import type {
   ShippingAddress,
   TrackingStage,
 } from '../../domain/types/order';
+import type {
+  AdminDashboardAnalytics,
+  DashboardCategoryBreakdown,
+  DashboardDailySale,
+  DashboardMonthlyRevenue,
+  DashboardTopProduct,
+} from '../../domain/types/visitor';
 import { fromPrismaStore, toPrismaStore } from '../../utils/store';
 import { prisma } from '../prisma';
 
@@ -76,6 +83,199 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       customersCount,
       lowStockCount,
       dailyRevenue: Array.from(dailyMap.values()),
+    };
+  }
+
+  async getDashboard(
+    days: number,
+    store?: StoreSlug,
+  ): Promise<AdminDashboardAnalytics> {
+    const now = Date.now();
+    const since = new Date(now - days * 24 * 60 * 60 * 1000);
+    const prevSince = new Date(now - days * 2 * 24 * 60 * 60 * 1000);
+    const storeFilter = store ? { store: toPrismaStore(store) } : {};
+
+    const [
+      currentOrders,
+      prevRevenueAgg,
+      totalCustomers,
+      lowStockCount,
+      orderItems,
+    ] = await Promise.all([
+      prisma.order.findMany({
+        where: { ...storeFilter, createdAt: { gte: since } },
+        select: { total: true, orderStatus: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.order.aggregate({
+        where: {
+          ...storeFilter,
+          createdAt: { gte: prevSince, lt: since },
+          orderStatus: { not: PrismaOrderStatus.CANCELLED },
+        },
+        _sum: { total: true },
+      }),
+      prisma.user.count({ where: { role: UserRole.USER } }),
+      prisma.product.count({
+        where: { ...storeFilter, stock: { lte: 5 } },
+      }),
+      prisma.orderItem.findMany({
+        where: {
+          order: {
+            ...storeFilter,
+            createdAt: { gte: since },
+            orderStatus: { not: PrismaOrderStatus.CANCELLED },
+          },
+        },
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              image: true,
+              stock: true,
+              category: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    let totalRevenue = 0;
+    let validOrders = 0;
+    let pendingOrders = 0;
+    let deliveredOrders = 0;
+
+    const dailyMap = new Map<string, DashboardDailySale>();
+    const monthlyMap = new Map<string, DashboardMonthlyRevenue>();
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+
+    for (const o of currentOrders) {
+      if (o.orderStatus === PrismaOrderStatus.CANCELLED) continue;
+      const amt = Number(o.total);
+      totalRevenue += amt;
+      validOrders += 1;
+      if (
+        o.orderStatus === PrismaOrderStatus.PENDING ||
+        o.orderStatus === PrismaOrderStatus.CONFIRMED ||
+        o.orderStatus === PrismaOrderStatus.PROCESSING
+      ) {
+        pendingOrders += 1;
+      } else if (o.orderStatus === PrismaOrderStatus.DELIVERED) {
+        deliveredOrders += 1;
+      }
+
+      const isoDay = o.createdAt.toISOString().slice(0, 10);
+      const dayLabel = `${isoDay.slice(8, 10)} ${monthNames[o.createdAt.getUTCMonth()]}`;
+      const dEntry = dailyMap.get(isoDay) ?? {
+        label: dayLabel,
+        date: isoDay,
+        revenue: 0,
+        orders: 0,
+      };
+      dEntry.revenue = Number((dEntry.revenue + amt).toFixed(2));
+      dEntry.orders += 1;
+      dailyMap.set(isoDay, dEntry);
+
+      const isoMonth = o.createdAt.toISOString().slice(0, 7);
+      const mEntry = monthlyMap.get(isoMonth) ?? {
+        label: monthNames[o.createdAt.getUTCMonth()],
+        month: isoMonth,
+        revenue: 0,
+        orders: 0,
+      };
+      mEntry.revenue = Number((mEntry.revenue + amt).toFixed(2));
+      mEntry.orders += 1;
+      monthlyMap.set(isoMonth, mEntry);
+    }
+
+    const prevRevenue = prevRevenueAgg._sum.total
+      ? Number(prevRevenueAgg._sum.total)
+      : 0;
+    const revenueGrowthPercent =
+      prevRevenue > 0
+        ? Number((((totalRevenue - prevRevenue) / prevRevenue) * 100).toFixed(1))
+        : totalRevenue > 0
+          ? 100
+          : 0;
+
+    const productMap = new Map<string, DashboardTopProduct>();
+    const categoryMap = new Map<
+      string,
+      { categoryId: string; name: string; revenue: number }
+    >();
+
+    for (const item of orderItems) {
+      const lineRev = Number(item.price) * item.qty;
+      const pEntry = productMap.get(item.productId) ?? {
+        productId: item.productId,
+        name: item.product.name,
+        image: item.product.image,
+        unitsSold: 0,
+        revenue: 0,
+        stock: item.product.stock,
+      };
+      pEntry.unitsSold += item.qty;
+      pEntry.revenue = Number((pEntry.revenue + lineRev).toFixed(2));
+      productMap.set(item.productId, pEntry);
+
+      const cat = item.product.category;
+      const cEntry = categoryMap.get(cat.id) ?? {
+        categoryId: cat.id,
+        name: cat.name,
+        revenue: 0,
+      };
+      cEntry.revenue = Number((cEntry.revenue + lineRev).toFixed(2));
+      categoryMap.set(cat.id, cEntry);
+    }
+
+    const topProducts = Array.from(productMap.values())
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 10);
+
+    const catTotalRev = Array.from(categoryMap.values()).reduce(
+      (sum, c) => sum + c.revenue,
+      0,
+    );
+    const categoryBreakdown: DashboardCategoryBreakdown[] = Array.from(
+      categoryMap.values(),
+    )
+      .sort((a, b) => b.revenue - a.revenue)
+      .map((c) => ({
+        ...c,
+        percent:
+          catTotalRev > 0 ? Math.round((c.revenue / catTotalRev) * 100) : 0,
+      }));
+
+    return {
+      kpis: {
+        totalRevenue: Number(totalRevenue.toFixed(2)),
+        revenueGrowthPercent,
+        totalOrders: validOrders,
+        pendingOrders,
+        deliveredOrders,
+        averageOrderValue:
+          validOrders > 0 ? Math.round(totalRevenue / validOrders) : 0,
+        totalCustomers,
+        lowStockCount,
+      },
+      dailySales: Array.from(dailyMap.values()),
+      monthlyRevenue: Array.from(monthlyMap.values()),
+      topProducts,
+      categoryBreakdown,
     };
   }
 

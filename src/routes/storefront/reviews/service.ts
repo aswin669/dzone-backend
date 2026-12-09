@@ -1,3 +1,4 @@
+import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
 import type { IProductRepository } from '../../../domain/repositories/IProductRepository';
 import type { IReviewRepository } from '../../../domain/repositories/IReviewRepository';
 import type {
@@ -15,6 +16,7 @@ export class ReviewService implements IReviewService {
   constructor(
     private readonly reviewRepo: IReviewRepository,
     private readonly productRepo: IProductRepository,
+    private readonly auditRepo?: IAuditAndOperationsRepository,
   ) {}
 
   async getProductReviews(productId: string): Promise<ReviewEntity[]> {
@@ -34,7 +36,7 @@ export class ReviewService implements IReviewService {
       throw new NotFoundError('Product not found');
     }
 
-    return this.reviewRepo.create({
+    const created = await this.reviewRepo.create({
       productId: input.productId,
       userId: input.userId,
       authorName:
@@ -45,6 +47,18 @@ export class ReviewService implements IReviewService {
       title: input.title ?? null,
       comment: input.comment.trim(),
     });
+
+    await this.auditRepo
+      ?.createNotification({
+        store: product.store,
+        type: 'REVIEW',
+        title: `New ${created.rating}★ Review Pending`,
+        message: `${created.authorName} reviewed "${product.name}"`,
+        link: '/admin/reviews',
+      })
+      .catch(() => {});
+
+    return created;
   }
 
   async listAdminReviews(

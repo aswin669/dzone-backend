@@ -6,6 +6,7 @@ import type { IAddressRepository } from '../domain/repositories/IAddressReposito
 import type { IAdminCustomerRepository } from '../domain/repositories/IAdminCustomerRepository';
 import type { IAdminRbacRepository } from '../domain/repositories/IAdminRbacRepository';
 import type { IAnalyticsRepository } from '../domain/repositories/IAnalyticsRepository';
+import type { IAuditAndOperationsRepository } from '../domain/repositories/IAuditRepository';
 import type { ICartRepository } from '../domain/repositories/ICartRepository';
 import type { ICategoryRepository } from '../domain/repositories/ICategoryRepository';
 import type { IContactRepository } from '../domain/repositories/IContactRepository';
@@ -16,6 +17,7 @@ import type { IProductRepository } from '../domain/repositories/IProductReposito
 import type { IReviewRepository } from '../domain/repositories/IReviewRepository';
 import type { IStoreSettingsRepository } from '../domain/repositories/IStoreSettingsRepository';
 import type { IUserRepository } from '../domain/repositories/IUserRepository';
+import type { IVisitorAnalyticsRepository } from '../domain/repositories/IVisitorAnalyticsRepository';
 import type { IWishlistRepository } from '../domain/repositories/IWishlistRepository';
 import type { IAccountService } from '../domain/services/IAccountService';
 import type { IAdminCategoryService } from '../domain/services/IAdminCategoryService';
@@ -72,7 +74,9 @@ import { ProductRepository } from './repositories/product';
 import { ReviewRepository } from './repositories/review';
 import { StoreSettingsRepository } from './repositories/storeSettings';
 import { UserRepository } from './repositories/user';
+import { VisitorAnalyticsRepository } from './repositories/visitorAnalytics';
 import { WishlistRepository } from './repositories/wishlist';
+import { AuditAndOperationsRepository } from './repositories/audit';
 
 export interface DiContainer {
   categoryRepo: ICategoryRepository;
@@ -88,6 +92,8 @@ export interface DiContainer {
   reviewRepo: IReviewRepository;
   wishlistRepo: IWishlistRepository;
   analyticsRepo: IAnalyticsRepository;
+  visitorRepo: IVisitorAnalyticsRepository;
+  auditRepo: IAuditAndOperationsRepository;
   contactRepo: IContactRepository;
   cartRepo: ICartRepository;
   mediaStorageService: IMediaStorageService;
@@ -131,6 +137,8 @@ export function registerDi(fastify: FastifyInstance): void {
   const reviewRepo = new ReviewRepository();
   const wishlistRepo = new WishlistRepository();
   const analyticsRepo = new AnalyticsRepository();
+  const visitorRepo = new VisitorAnalyticsRepository();
+  const auditRepo = new AuditAndOperationsRepository();
   const contactRepo = new ContactRepository();
   const cartRepo = new CartRepository();
 
@@ -170,8 +178,10 @@ export function registerDi(fastify: FastifyInstance): void {
       : null,
   );
 
-  const adminRbacService = new AdminRbacService(adminRbacRepo, (payload) =>
-    fastify.jwt.sign(payload, { expiresIn: '1d' }),
+  const adminRbacService = new AdminRbacService(
+    adminRbacRepo,
+    (payload) => fastify.jwt.sign(payload, { expiresIn: '1d' }),
+    auditRepo,
   );
   const customerAuthService = new CustomerAuthService(
     userRepo,
@@ -188,14 +198,19 @@ export function registerDi(fastify: FastifyInstance): void {
   );
   const storefrontCategoryService = new StorefrontCategoryService(categoryRepo);
   const storefrontProductService = new StorefrontProductService(productRepo);
-  const orderService = new OrderService(orderRepo, productRepo, cartRepo);
+  const orderService = new OrderService(
+    orderRepo,
+    productRepo,
+    cartRepo,
+    auditRepo,
+  );
   const marketingService = new MarketingService(marketingRepo, productRepo);
   const couponService = new CouponService(couponRepo);
   const storeSettingsService = new StoreSettingsService(storeSettingsRepo);
-  const reviewService = new ReviewService(reviewRepo, productRepo);
+  const reviewService = new ReviewService(reviewRepo, productRepo, auditRepo);
   const wishlistService = new WishlistService(wishlistRepo, productRepo);
-  const analyticsService = new AnalyticsService(analyticsRepo);
-  const contactService = new ContactService(contactRepo);
+  const analyticsService = new AnalyticsService(analyticsRepo, visitorRepo);
+  const contactService = new ContactService(contactRepo, auditRepo);
   const cartService = new CartService(cartRepo, productRepo);
 
   fastify.decorate('di', {
@@ -212,6 +227,8 @@ export function registerDi(fastify: FastifyInstance): void {
     reviewRepo,
     wishlistRepo,
     analyticsRepo,
+    visitorRepo,
+    auditRepo,
     contactRepo,
     cartRepo,
     mediaStorageService,

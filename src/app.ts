@@ -20,6 +20,10 @@ import adminBannersRoutes from './routes/admin/marketing/bannersController';
 import adminCouponsRoutes from './routes/admin/marketing/couponsController';
 import adminDealsRoutes from './routes/admin/marketing/dealsController';
 import adminFlashSalesRoutes from './routes/admin/marketing/flashSalesController';
+import adminAuditLogsRoutes from './routes/admin/operations/auditController';
+import adminLoginHistoryRoutes from './routes/admin/operations/loginHistoryController';
+import adminNotificationsRoutes from './routes/admin/operations/notificationsController';
+import adminSearchRoutes from './routes/admin/operations/searchController';
 import adminOrderRoutes from './routes/admin/orders';
 import adminProductRoutes from './routes/admin/products';
 import adminRbacAuthRoutes from './routes/admin/rbac/authController';
@@ -30,6 +34,7 @@ import adminSettingsRoutes from './routes/admin/settings/adminController';
 import publicSettingsRoutes from './routes/admin/settings/publicController';
 import adminUploadRoutes from './routes/admin/upload';
 import storefrontAccountRoutes from './routes/storefront/account';
+import storefrontAnalyticsRoutes from './routes/storefront/analytics';
 import storefrontAuthRoutes from './routes/storefront/auth';
 import storefrontCartRoutes from './routes/storefront/cart';
 import storefrontCategoryRoutes from './routes/storefront/categories';
@@ -155,10 +160,23 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   await fastify.register(adminDealsRoutes, { prefix: '/api/admin/deals' });
   await fastify.register(adminCouponsRoutes, { prefix: '/api/admin/coupons' });
+  await fastify.register(adminAuditLogsRoutes, {
+    prefix: '/api/admin/audit-logs',
+  });
+  await fastify.register(adminLoginHistoryRoutes, {
+    prefix: '/api/admin/login-history',
+  });
+  await fastify.register(adminNotificationsRoutes, {
+    prefix: '/api/admin/notifications',
+  });
+  await fastify.register(adminSearchRoutes, { prefix: '/api/admin/search' });
   await fastify.register(adminUploadRoutes, { prefix: '/api/admin/upload' });
 
   // Public & Customer Storefront routes (/api/*)
   await fastify.register(storefrontAuthRoutes, { prefix: '/api/auth' });
+  await fastify.register(storefrontAnalyticsRoutes, {
+    prefix: '/api/analytics',
+  });
   await fastify.register(storefrontAccountRoutes, { prefix: '/api/account' });
   await fastify.register(storefrontCategoryRoutes, {
     prefix: '/api/categories',
@@ -174,6 +192,39 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(storefrontWishlistRoutes, { prefix: '/api/wishlist' });
   await fastify.register(storefrontCartRoutes, { prefix: '/api/cart' });
   await fastify.register(storefrontContactRoutes, { prefix: '/api/contact' });
+
+  fastify.addHook('onResponse', async (request, reply) => {
+    if (
+      request.admin &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
+      reply.statusCode >= 200 &&
+      reply.statusCode < 300 &&
+      request.url.startsWith('/api/admin/') &&
+      !request.url.startsWith('/api/admin/notifications')
+    ) {
+      const cleanPath = request.url.split('?')[0];
+      const segments = cleanPath.replace('/api/admin/', '').split('/');
+      const resource = segments[0] ?? 'admin';
+      const resourceId =
+        segments[1] && segments[1].length >= 10 ? segments[1] : null;
+      const action = `${resource.toUpperCase()}_${request.method}`;
+
+      await fastify.di.auditRepo
+        .recordAuditLog({
+          adminUserId: request.admin.id,
+          action,
+          resource,
+          resourceId,
+          ipAddress: request.ip,
+          userAgent:
+            typeof request.headers['user-agent'] === 'string'
+              ? request.headers['user-agent']
+              : null,
+          details: { path: cleanPath, statusCode: reply.statusCode },
+        })
+        .catch(() => {});
+    }
+  });
 
   fastify.addHook('onClose', async () => {
     await prisma.$disconnect();
