@@ -12,7 +12,7 @@ import type {
 } from '../../domain/repositories/IReviewRepository';
 import type { PaginatedResult, StoreSlug } from '../../domain/types/catalog';
 import type { ReviewEntity, ReviewStatus } from '../../domain/types/review';
-import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import { resolveStoresFromRow, toPrismaStore } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
@@ -21,7 +21,8 @@ type ReviewWithProduct = Review & {
     id: string;
     name: string;
     slug?: string;
-    store: StoreType;
+    store: StoreType | null;
+    stores: StoreType[];
     image: string;
   };
 };
@@ -43,7 +44,7 @@ function mapReview(row: ReviewWithProduct): ReviewEntity {
             id: row.product.id,
             name: row.product.name,
             ...(row.product.slug !== undefined ? { slug: row.product.slug } : {}),
-            store: fromPrismaStore(row.product.store),
+            store: resolveStoresFromRow(row.product.stores, row.product.store)[0],
             image: row.product.image,
           },
         }
@@ -70,7 +71,7 @@ export class ReviewRepository implements IReviewRepository {
       where: {
         status: PrismaReviewStatus.APPROVED,
         isFeatured: true,
-        ...(store ? { product: { store: toPrismaStore(store) } } : {}),
+        ...(store ? { product: { stores: { has: toPrismaStore(store) } } } : {}),
       },
       include: {
         product: {
@@ -79,6 +80,7 @@ export class ReviewRepository implements IReviewRepository {
             name: true,
             slug: true,
             store: true,
+            stores: true,
             image: true,
           },
         },
@@ -103,7 +105,7 @@ export class ReviewRepository implements IReviewRepository {
         : {}),
       ...(filter.productId ? { productId: filter.productId } : {}),
       ...(filter.store
-        ? { product: { store: toPrismaStore(filter.store) } }
+        ? { product: { stores: { has: toPrismaStore(filter.store) } } }
         : {}),
     };
 
@@ -113,7 +115,13 @@ export class ReviewRepository implements IReviewRepository {
         where,
         include: {
           product: {
-            select: { id: true, name: true, store: true, image: true },
+            select: {
+              id: true,
+              name: true,
+              store: true,
+              stores: true,
+              image: true,
+            },
           },
         },
         orderBy: { createdAt: 'desc' },

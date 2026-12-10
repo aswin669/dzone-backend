@@ -8,8 +8,26 @@ import type {
 import type {
   CategoryEntity,
   CategoryStatus,
+  StoreSlug,
 } from '../../../domain/types/catalog';
-import { ConflictError, NotFoundError } from '../../../utils/errors';
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+} from '../../../utils/errors';
+
+function resolveStores(
+  stores?: StoreSlug[],
+  store?: StoreSlug,
+): StoreSlug[] | undefined {
+  if (stores && stores.length > 0) {
+    return Array.from(new Set(stores));
+  }
+  if (store) {
+    return [store];
+  }
+  return undefined;
+}
 
 export class AdminCategoryService implements IAdminCategoryService {
   constructor(private readonly categoryRepo: ICategoryRepository) {}
@@ -31,17 +49,29 @@ export class AdminCategoryService implements IAdminCategoryService {
   }
 
   async create(input: CreateCategoryInput): Promise<CategoryEntity> {
-    const existing = await this.categoryRepo.findByStoreAndSlug(
-      input.store,
-      input.slug,
-    );
-    if (existing) {
-      throw new ConflictError(
-        `Category slug "${input.slug}" already exists in store "${input.store}"`,
-      );
+    const stores = resolveStores(input.stores, input.store);
+    if (!stores || stores.length === 0) {
+      throw new BadRequestError('At least one storefront must be selected');
     }
 
-    return this.categoryRepo.create(input);
+    const existing = await this.categoryRepo.findBySlug(input.slug);
+    if (existing) {
+      throw new ConflictError(`Category slug "${input.slug}" already exists`);
+    }
+
+    return this.categoryRepo.create({
+      stores,
+      name: input.name,
+      slug: input.slug,
+      icon: input.icon,
+      image: input.image,
+      bannerImage: input.bannerImage,
+      description: input.description,
+      subcategories: input.subcategories,
+      status: input.status,
+      isVisible: input.isVisible,
+      sortOrder: input.sortOrder,
+    });
   }
 
   async update(
@@ -53,21 +83,27 @@ export class AdminCategoryService implements IAdminCategoryService {
       throw new NotFoundError('Category not found');
     }
 
-    const targetStore = input.store ?? existing.store;
-    const targetSlug = input.slug ?? existing.slug;
-    if (targetStore !== existing.store || targetSlug !== existing.slug) {
-      const duplicate = await this.categoryRepo.findByStoreAndSlug(
-        targetStore,
-        targetSlug,
-      );
+    if (input.slug && input.slug !== existing.slug) {
+      const duplicate = await this.categoryRepo.findBySlug(input.slug);
       if (duplicate && duplicate.id !== id) {
-        throw new ConflictError(
-          `Category slug "${targetSlug}" already exists in store "${targetStore}"`,
-        );
+        throw new ConflictError(`Category slug "${input.slug}" already exists`);
       }
     }
 
-    return this.categoryRepo.update(id, input);
+    const resolvedStores = resolveStores(input.stores, input.store);
+    return this.categoryRepo.update(id, {
+      ...(resolvedStores !== undefined ? { stores: resolvedStores } : {}),
+      name: input.name,
+      slug: input.slug,
+      icon: input.icon,
+      image: input.image,
+      bannerImage: input.bannerImage,
+      description: input.description,
+      subcategories: input.subcategories,
+      status: input.status,
+      isVisible: input.isVisible,
+      sortOrder: input.sortOrder,
+    });
   }
 
   async updateStatus(

@@ -11,26 +11,32 @@ export interface AdminCategoryListInput {
 }
 
 export interface CreateCategoryInput {
-  store: StoreSlug;
+  store?: StoreSlug;
+  stores?: StoreSlug[];
   name: string;
   slug: string;
   icon?: string | null;
   image?: string | null;
+  bannerImage?: string | null;
   description?: string | null;
   subcategories?: string[];
   status?: CategoryStatus;
+  isVisible?: boolean;
   sortOrder?: number;
 }
 
 export interface UpdateCategoryInput {
   store?: StoreSlug;
+  stores?: StoreSlug[];
   name?: string;
   slug?: string;
   icon?: string | null;
   image?: string | null;
+  bannerImage?: string | null;
   description?: string | null;
   subcategories?: string[];
   status?: CategoryStatus;
+  isVisible?: boolean;
   sortOrder?: number;
 }
 

@@ -18,7 +18,11 @@ import type {
   NotificationType,
 } from '../../domain/types/audit';
 import type { PaginatedResult, StoreSlug } from '../../domain/types/catalog';
-import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import {
+  fromPrismaStore,
+  resolveStoresFromRow,
+  toPrismaStore,
+} from '../../utils/store';
 import { prisma } from '../prisma';
 
 export class AuditAndOperationsRepository
@@ -262,12 +266,15 @@ export class AuditAndOperationsRepository
     limit = 5,
   ): Promise<AdminSearchResults> {
     const q = query.trim();
-    const storeFilter = store ? { store: toPrismaStore(store) } : {};
+    const productStoreFilter = store
+      ? { stores: { has: toPrismaStore(store) } }
+      : {};
+    const orderStoreFilter = store ? { store: toPrismaStore(store) } : {};
 
     const [products, orders, customers, categories] = await Promise.all([
       prisma.product.findMany({
         where: {
-          ...storeFilter,
+          ...productStoreFilter,
           OR: [
             { name: { contains: q, mode: 'insensitive' } },
             { sku: { contains: q, mode: 'insensitive' } },
@@ -279,6 +286,7 @@ export class AuditAndOperationsRepository
           name: true,
           sku: true,
           store: true,
+          stores: true,
           price: true,
           image: true,
         },
@@ -286,7 +294,7 @@ export class AuditAndOperationsRepository
       }),
       prisma.order.findMany({
         where: {
-          ...storeFilter,
+          ...orderStoreFilter,
           OR: [
             { orderNumber: { contains: q, mode: 'insensitive' } },
             { checkoutId: { contains: q, mode: 'insensitive' } },
@@ -318,22 +326,25 @@ export class AuditAndOperationsRepository
       }),
       prisma.category.findMany({
         where: {
-          ...storeFilter,
+          ...productStoreFilter,
           OR: [
             { name: { contains: q, mode: 'insensitive' } },
             { slug: { contains: q, mode: 'insensitive' } },
           ],
         },
-        select: { id: true, name: true, slug: true, store: true },
+        select: { id: true, name: true, slug: true, store: true, stores: true },
         take: limit,
       }),
     ]);
 
     return {
       products: products.map((p) => ({
-        ...p,
-        store: fromPrismaStore(p.store),
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        store: resolveStoresFromRow(p.stores, p.store)[0],
         price: Number(p.price),
+        image: p.image,
       })),
       orders: orders.map((o) => ({
         ...o,
@@ -342,8 +353,10 @@ export class AuditAndOperationsRepository
       })),
       customers,
       categories: categories.map((c) => ({
-        ...c,
-        store: fromPrismaStore(c.store),
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        store: resolveStoresFromRow(c.stores, c.store)[0],
       })),
     };
   }

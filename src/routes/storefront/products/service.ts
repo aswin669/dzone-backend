@@ -28,6 +28,7 @@ export class StorefrontProductService implements IStorefrontProductService {
       maxPrice: input.maxPrice,
       isFeatured: input.isFeatured,
       isBestseller: input.isBestseller,
+      isNewArrival: input.isNewArrival,
       sort: input.sort ?? 'newest',
       page: input.page ?? 1,
       limit: input.limit ?? 20,

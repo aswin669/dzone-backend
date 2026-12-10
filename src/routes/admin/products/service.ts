@@ -24,6 +24,19 @@ import {
 import { computeDiscountPercent } from '../../../utils/store';
 import { runTransaction } from '../../../utils/transaction';
 
+function resolveStores(
+  stores?: StoreSlug[],
+  store?: StoreSlug,
+): StoreSlug[] | undefined {
+  if (stores && stores.length > 0) {
+    return Array.from(new Set(stores));
+  }
+  if (store) {
+    return [store];
+  }
+  return undefined;
+}
+
 export class AdminProductService implements IAdminProductService {
   constructor(
     private readonly productRepo: IProductRepository,
@@ -40,6 +53,7 @@ export class AdminProductService implements IAdminProductService {
       status: input.status,
       isFeatured: input.isFeatured,
       isBestseller: input.isBestseller,
+      isNewArrival: input.isNewArrival,
       lowStock: input.lowStock,
       lowStockThreshold: input.lowStockThreshold ?? 5,
       search: input.search,
@@ -57,24 +71,25 @@ export class AdminProductService implements IAdminProductService {
   }
 
   async create(input: CreateProductInput): Promise<ProductEntity> {
+    const stores = resolveStores(input.stores, input.store);
+    if (!stores || stores.length === 0) {
+      throw new BadRequestError('At least one storefront must be selected');
+    }
+
     const category = await this.categoryRepo.findById(input.categoryId);
     if (!category) {
       throw new NotFoundError('Category not found');
     }
-    if (category.store !== input.store) {
+    const hasOverlap = stores.some((s) => category.stores.includes(s));
+    if (!hasOverlap) {
       throw new BadRequestError(
-        `Category belongs to store "${category.store}", not "${input.store}"`,
+        `Category "${category.name}" is only assigned to [${category.stores.join(', ')}]`,
       );
     }
 
-    const existingSlug = await this.productRepo.findByStoreAndSlug(
-      input.store,
-      input.slug,
-    );
+    const existingSlug = await this.productRepo.findBySlug(input.slug);
     if (existingSlug) {
-      throw new ConflictError(
-        `Product slug "${input.slug}" already exists in store "${input.store}"`,
-      );
+      throw new ConflictError(`Product slug "${input.slug}" already exists`);
     }
 
     const existingSku = await this.productRepo.findBySku(input.sku);
@@ -93,10 +108,12 @@ export class AdminProductService implements IAdminProductService {
         ? input.discount
         : computeDiscountPercent(input.price, input.oldPrice);
 
+    const { store: _legacyStore, stores: _stores, ...rest } = input;
     return runTransaction(async (tx) => {
       return this.productRepo.create(
         {
-          ...input,
+          ...rest,
+          stores,
           stock: totalStock,
           discount,
           variants,
@@ -115,31 +132,31 @@ export class AdminProductService implements IAdminProductService {
       throw new NotFoundError('Product not found');
     }
 
-    const targetStore = input.store ?? existing.store;
+    const resolvedStores = resolveStores(input.stores, input.store);
+    const targetStores = resolvedStores ?? existing.stores;
     const targetCategoryId = input.categoryId ?? existing.categoryId;
 
-    if (input.categoryId !== undefined || input.store !== undefined) {
+    if (targetStores.length === 0) {
+      throw new BadRequestError('At least one storefront must be selected');
+    }
+
+    if (input.categoryId !== undefined || resolvedStores !== undefined) {
       const category = await this.categoryRepo.findById(targetCategoryId);
       if (!category) {
         throw new NotFoundError('Category not found');
       }
-      if (category.store !== targetStore) {
+      const hasOverlap = targetStores.some((s) => category.stores.includes(s));
+      if (!hasOverlap) {
         throw new BadRequestError(
-          `Category belongs to store "${category.store}", not "${targetStore}"`,
+          `Category "${category.name}" is only assigned to [${category.stores.join(', ')}]`,
         );
       }
     }
 
-    const targetSlug = input.slug ?? existing.slug;
-    if (targetStore !== existing.store || targetSlug !== existing.slug) {
-      const duplicateSlug = await this.productRepo.findByStoreAndSlug(
-        targetStore,
-        targetSlug,
-      );
+    if (input.slug && input.slug !== existing.slug) {
+      const duplicateSlug = await this.productRepo.findBySlug(input.slug);
       if (duplicateSlug && duplicateSlug.id !== id) {
-        throw new ConflictError(
-          `Product slug "${targetSlug}" already exists in store "${targetStore}"`,
-        );
+        throw new ConflictError(`Product slug "${input.slug}" already exists`);
       }
     }
 
@@ -169,11 +186,17 @@ export class AdminProductService implements IAdminProductService {
         }
       }
 
-      const { variants: _variants, ...productFields } = input;
+      const {
+        variants: _variants,
+        store: _legacyStore,
+        stores: _stores,
+        ...productFields
+      } = input;
       return this.productRepo.update(
         id,
         {
           ...productFields,
+          ...(resolvedStores !== undefined ? { stores: resolvedStores } : {}),
           ...(computedStock !== undefined ? { stock: computedStock } : {}),
           ...(computedDiscount !== undefined
             ? { discount: computedDiscount }
@@ -191,6 +214,12 @@ export class AdminProductService implements IAdminProductService {
     const existing = await this.productRepo.findById(id);
     if (!existing) {
       throw new NotFoundError('Product not found');
+    }
+
+    if (input.status === 'Active' && existing.stores.length === 0) {
+      throw new BadRequestError(
+        'At least one storefront must be assigned before publishing',
+      );
     }
 
     return this.productRepo.updateStatusAndFeatured(id, input);
@@ -211,9 +240,7 @@ export class AdminProductService implements IAdminProductService {
           (v) => v.id === input.variantId,
         );
         if (!ownsVariant) {
-          throw new NotFoundError(
-            'Variant not found for this product',
-          );
+          throw new NotFoundError('Variant not found for this product');
         }
 
         await this.productRepo.updateVariantStock(

@@ -83,10 +83,18 @@ export interface DashboardCategoryBreakdown {
   percent: number;
 }
 
+export interface DashboardStorefrontRevenue {
+  store: StoreSlug;
+  revenue: number;
+  orders: number;
+  percent: number;
+}
+
 export interface AdminDashboardAnalytics {
   kpis: DashboardKpis;
   dailySales: DashboardDailySale[];
   monthlyRevenue: DashboardMonthlyRevenue[];
   topProducts: DashboardTopProduct[];
   categoryBreakdown: DashboardCategoryBreakdown[];
+  revenueByStorefront: DashboardStorefrontRevenue[];
 }

@@ -17,6 +17,16 @@ export const productVariantInputSchema = z.object({
   stock: z.number().int().min(0),
 });
 
+export const productDimensionsSchema = z
+  .object({
+    length: z.number().nonnegative().nullable().optional(),
+    width: z.number().nonnegative().nullable().optional(),
+    height: z.number().nonnegative().nullable().optional(),
+    unit: z.string().trim().max(20).nullable().optional(),
+  })
+  .nullable()
+  .optional();
+
 export const adminProductListQuerySchema = z.object({
   store: storeSlugSchema.optional(),
   categoryId: z.string().cuid().optional(),
@@ -30,6 +40,10 @@ export const adminProductListQuerySchema = z.object({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+  isNewArrival: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
   lowStock: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
@@ -40,8 +54,9 @@ export const adminProductListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-export const createProductBodySchema = z.object({
-  store: storeSlugSchema,
+const baseProductFields = {
+  store: storeSlugSchema.optional(),
+  stores: z.array(storeSlugSchema).min(1).optional(),
   categoryId: z.string().cuid(),
   subcategory: z.string().trim().min(1).nullable().optional(),
   name: z.string().trim().min(1).max(200),
@@ -59,17 +74,33 @@ export const createProductBodySchema = z.object({
   status: productStatusSchema.optional(),
   isFeatured: z.boolean().optional(),
   isBestseller: z.boolean().optional(),
+  isNewArrival: z.boolean().optional(),
   tag: z.string().trim().max(60).nullable().optional(),
   image: z.string().trim().url(),
-  gallery: z.array(z.string().trim().url()).optional(),
+  gallery: z
+    .array(z.string().trim().url())
+    .max(3, 'Maximum 4 product images allowed (1 primary + 3 gallery)')
+    .optional(),
   description: z.string().trim().max(10000).nullable().optional(),
   specs: z.record(z.string(), z.string()).nullable().optional(),
   sizes: z.array(z.string().trim().min(1)).optional(),
   colors: z.array(z.string().trim().min(1)).optional(),
+  weight: z.string().trim().max(60).nullable().optional(),
+  dimensions: productDimensionsSchema,
+  seoTitle: z.string().trim().max(200).nullable().optional(),
+  seoDescription: z.string().trim().max(500).nullable().optional(),
   variants: z.array(productVariantInputSchema).optional(),
-});
+};
 
-export const updateProductBodySchema = createProductBodySchema.partial();
+export const createProductBodySchema = z
+  .object(baseProductFields)
+  .refine(
+    (data) =>
+      (data.stores && data.stores.length > 0) || data.store !== undefined,
+    { message: 'At least one storefront must be selected' },
+  );
+
+export const updateProductBodySchema = z.object(baseProductFields).partial();
 
 export const updateProductStatusBodySchema = z
   .object({

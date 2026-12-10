@@ -15,34 +15,53 @@ export const categoryIdParamSchema = z.object({
   id: z.string().cuid(),
 });
 
-export const createCategoryBodySchema = z.object({
-  store: storeSlugSchema,
-  name: z.string().trim().min(1).max(120),
+export const createCategoryBodySchema = z
+  .object({
+    store: storeSlugSchema.optional(),
+    stores: z.array(storeSlugSchema).min(1).optional(),
+    name: z.string().trim().min(1).max(120),
+    slug: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
+    icon: z.string().trim().max(50).nullable().optional(),
+    image: z.string().trim().url().nullable().optional(),
+    bannerImage: z.string().trim().url().nullable().optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    subcategories: z.array(z.string().trim().min(1)).optional(),
+    status: categoryStatusSchema.optional(),
+    isVisible: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).optional(),
+  })
+  .refine(
+    (data) =>
+      (data.stores && data.stores.length > 0) || data.store !== undefined,
+    { message: 'At least one storefront must be selected' },
+  );
+
+export const updateCategoryBodySchema = z.object({
+  store: storeSlugSchema.optional(),
+  stores: z.array(storeSlugSchema).min(1).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
   slug: z
     .string()
     .trim()
     .min(1)
     .max(120)
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case')
+    .optional(),
   icon: z.string().trim().max(50).nullable().optional(),
   image: z.string().trim().url().nullable().optional(),
+  bannerImage: z.string().trim().url().nullable().optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   subcategories: z.array(z.string().trim().min(1)).optional(),
   status: categoryStatusSchema.optional(),
+  isVisible: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
 });
-
-export const updateCategoryBodySchema = createCategoryBodySchema.partial();
 
 export const updateCategoryStatusBodySchema = z.object({
   status: categoryStatusSchema,
 });
-
-export type AdminCategoryListQueryDto = z.infer<
-  typeof adminCategoryListQuerySchema
->;
-export type CreateCategoryBodyDto = z.infer<typeof createCategoryBodySchema>;
-export type UpdateCategoryBodyDto = z.infer<typeof updateCategoryBodySchema>;
-export type UpdateCategoryStatusBodyDto = z.infer<
-  typeof updateCategoryStatusBodySchema
->;

@@ -10,7 +10,7 @@ import type {
   CartItemEntity,
 } from '../../domain/types/cart';
 import type { StoreSlug } from '../../domain/types/catalog';
-import { fromPrismaStore } from '../../utils/store';
+import { resolveStoresFromRow } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
@@ -59,7 +59,7 @@ function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
     inStock: availableStock >= row.qty && row.qty > 0,
     product: {
       id: product.id,
-      store: fromPrismaStore(product.store),
+      store: resolveStoresFromRow(product.stores, product.store)[0],
       name: product.name,
       slug: product.slug,
       image: product.image,
@@ -151,7 +151,7 @@ export class CartRepository implements ICartRepository {
         items: [],
         itemCount: 0,
         subtotal: 0,
-        storeSubtotals: { 'dream-moto': 0, 'dream-decore': 0 },
+        storeSubtotals: { 'd-zone': 0, 'dream-moto': 0, 'dream-decore': 0 },
       };
     }
 
@@ -160,7 +160,7 @@ export class CartRepository implements ICartRepository {
       ? mapped.filter((i) => i.product.store === store)
       : mapped;
 
-    const storeSubtotals = { 'dream-moto': 0, 'dream-decore': 0 };
+    const storeSubtotals = { 'd-zone': 0, 'dream-moto': 0, 'dream-decore': 0 };
     for (const item of filtered) {
       storeSubtotals[item.product.store] = Number(
         (storeSubtotals[item.product.store] + item.lineTotal).toFixed(2),

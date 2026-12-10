@@ -95,7 +95,14 @@ export class OrderService implements IOrderService {
           throw new BadRequestError(`Insufficient stock for ${product.name}`);
         }
 
-        const storeItems = groupedByStore.get(product.store) ?? [];
+        const itemStore: StoreSlug =
+          item.originStore && product.stores.includes(item.originStore)
+            ? item.originStore
+            : input.originStore && product.stores.includes(input.originStore)
+              ? input.originStore
+              : product.stores[0];
+
+        const storeItems = groupedByStore.get(itemStore) ?? [];
         storeItems.push({
           productId: product.id,
           name: product.name,
@@ -105,7 +112,7 @@ export class OrderService implements IOrderService {
           qty,
           image: product.image,
         });
-        groupedByStore.set(product.store, storeItems);
+        groupedByStore.set(itemStore, storeItems);
       }
 
       const checkoutId = `CHK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -119,7 +126,8 @@ export class OrderService implements IOrderService {
         const baseFee = store === 'dream-decore' ? 199 : 99;
         const shippingFee = subtotal >= freeThreshold ? 0 : baseFee;
         const total = Number((subtotal + shippingFee).toFixed(2));
-        const prefix = store === 'dream-decore' ? 'DD' : 'DM';
+        const prefix =
+          store === 'dream-decore' ? 'DD' : store === 'd-zone' ? 'DZ' : 'DM';
         const suffix = crypto.randomInt(10000, 99999);
         const orderNumber = `${prefix}-${suffix}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
 

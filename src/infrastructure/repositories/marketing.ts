@@ -22,7 +22,11 @@ import type {
   FlashSaleWithProducts,
   LimitedDealEntity,
 } from '../../domain/types/marketing';
-import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import {
+  fromPrismaStore,
+  resolveStoresFromRow,
+  toPrismaStore,
+} from '../../utils/store';
 import { prisma } from '../prisma';
 
 function mapBanner(row: Banner): BannerEntity {
@@ -218,36 +222,45 @@ export class MarketingRepository implements IMarketingRepository {
         : [];
 
     const productMap = new Map<string, ProductEntity>(
-      productRows.map((p) => [
-        p.id,
-        {
-          id: p.id,
-          store: fromPrismaStore(p.store),
-          categoryId: p.categoryId,
-          subcategory: p.subcategory,
-          name: p.name,
-          slug: p.slug,
-          sku: p.sku,
-          price: Number(p.price),
-          oldPrice: p.oldPrice !== null ? Number(p.oldPrice) : null,
-          discount: p.discount,
-          stock: p.stock,
-          status: p.status as ProductStatus,
-          isFeatured: p.isFeatured,
-          isBestseller: p.isBestseller,
-          tag: p.tag,
-          image: p.image,
-          gallery: p.gallery,
-          description: p.description,
-          specs: (p.specs as Record<string, string> | null) ?? null,
-          sizes: p.sizes,
-          colors: p.colors,
-          rating: p.rating,
-          ratingCount: p.ratingCount,
-          createdAt: p.createdAt,
-          updatedAt: p.updatedAt,
-        },
-      ]),
+      productRows.map((p) => {
+        const stores = resolveStoresFromRow(p.stores, p.store);
+        return [
+          p.id,
+          {
+            id: p.id,
+            store: stores[0],
+            stores,
+            categoryId: p.categoryId,
+            subcategory: p.subcategory,
+            name: p.name,
+            slug: p.slug,
+            sku: p.sku,
+            price: Number(p.price),
+            oldPrice: p.oldPrice !== null ? Number(p.oldPrice) : null,
+            discount: p.discount,
+            stock: p.stock,
+            status: p.status as ProductStatus,
+            isFeatured: p.isFeatured,
+            isBestseller: p.isBestseller,
+            isNewArrival: p.isNewArrival,
+            tag: p.tag,
+            image: p.image,
+            gallery: p.gallery,
+            description: p.description,
+            specs: (p.specs as Record<string, string> | null) ?? null,
+            sizes: p.sizes,
+            colors: p.colors,
+            weight: p.weight,
+            dimensions: (p.dimensions as ProductEntity['dimensions']) ?? null,
+            seoTitle: p.seoTitle,
+            seoDescription: p.seoDescription,
+            rating: p.rating,
+            ratingCount: p.ratingCount,
+            createdAt: p.createdAt,
+            updatedAt: p.updatedAt,
+          },
+        ];
+      }),
     );
 
     return sales.map((s) => ({

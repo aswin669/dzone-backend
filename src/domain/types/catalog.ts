@@ -1,4 +1,4 @@
-export type StoreSlug = 'dream-moto' | 'dream-decore';
+export type StoreSlug = 'd-zone' | 'dream-moto' | 'dream-decore';
 
 export type CategoryStatus = 'Active' | 'Inactive';
 
@@ -8,16 +8,26 @@ export type UserRole = 'ADMIN' | 'USER';
 
 export type ProductSort = 'price_asc' | 'price_desc' | 'rating' | 'newest';
 
+export interface ProductDimensions {
+  length?: number | null;
+  width?: number | null;
+  height?: number | null;
+  unit?: string | null;
+}
+
 export interface CategoryEntity {
   id: string;
   store: StoreSlug;
+  stores: StoreSlug[];
   name: string;
   slug: string;
   icon: string | null;
   image: string | null;
+  bannerImage: string | null;
   description: string | null;
   subcategories: string[];
   status: CategoryStatus;
+  isVisible: boolean;
   sortOrder: number;
   productCount?: number;
   createdAt: Date;
@@ -37,6 +47,7 @@ export interface ProductVariantEntity {
 export interface ProductEntity {
   id: string;
   store: StoreSlug;
+  stores: StoreSlug[];
   categoryId: string;
   category?: {
     id: string;
@@ -54,6 +65,7 @@ export interface ProductEntity {
   status: ProductStatus;
   isFeatured: boolean;
   isBestseller: boolean;
+  isNewArrival: boolean;
   tag: string | null;
   image: string;
   gallery: string[];
@@ -61,6 +73,10 @@ export interface ProductEntity {
   specs: Record<string, string> | null;
   sizes: string[];
   colors: string[];
+  weight: string | null;
+  dimensions: ProductDimensions | null;
+  seoTitle: string | null;
+  seoDescription: string | null;
   rating: number;
   ratingCount: number;
   variants?: ProductVariantEntity[];

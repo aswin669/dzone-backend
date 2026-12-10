@@ -13,6 +13,7 @@ export class StorefrontCategoryService implements IStorefrontCategoryService {
     return this.categoryRepo.findMany({
       store,
       status: 'Active',
+      onlyVisible: true,
       search,
       onlyActiveProductsCount: true,
     });

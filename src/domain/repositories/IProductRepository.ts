@@ -1,6 +1,7 @@
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import type {
   PaginatedResult,
+  ProductDimensions,
   ProductEntity,
   ProductSort,
   ProductStatus,
@@ -15,6 +16,7 @@ export interface AdminProductFilter {
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   lowStock?: boolean;
   lowStockThreshold?: number;
   search?: string;
@@ -31,6 +33,7 @@ export interface StorefrontProductFilter {
   maxPrice?: number;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   sort?: ProductSort;
   page: number;
   limit: number;
@@ -46,7 +49,7 @@ export interface ProductVariantInput {
 }
 
 export interface CreateProductData {
-  store: StoreSlug;
+  stores: StoreSlug[];
   categoryId: string;
   subcategory?: string | null;
   name: string;
@@ -59,6 +62,7 @@ export interface CreateProductData {
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   tag?: string | null;
   image: string;
   gallery?: string[];
@@ -66,11 +70,15 @@ export interface CreateProductData {
   specs?: Record<string, string> | null;
   sizes?: string[];
   colors?: string[];
+  weight?: string | null;
+  dimensions?: ProductDimensions | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   variants?: ProductVariantInput[];
 }
 
 export interface UpdateProductData {
-  store?: StoreSlug;
+  stores?: StoreSlug[];
   categoryId?: string;
   subcategory?: string | null;
   name?: string;
@@ -83,6 +91,7 @@ export interface UpdateProductData {
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   tag?: string | null;
   image?: string;
   gallery?: string[];
@@ -90,6 +99,10 @@ export interface UpdateProductData {
   specs?: Record<string, string> | null;
   sizes?: string[];
   colors?: string[];
+  weight?: string | null;
+  dimensions?: ProductDimensions | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
 }
 
 export interface LowStockItem {
@@ -124,10 +137,7 @@ export interface IProductRepository {
     idOrSlug: string,
     store?: StoreSlug,
   ): Promise<ProductEntity | null>;
-  findByStoreAndSlug(
-    store: StoreSlug,
-    slug: string,
-  ): Promise<ProductEntity | null>;
+  findBySlug(slug: string): Promise<ProductEntity | null>;
   findBySku(sku: string): Promise<ProductEntity | null>;
   findByIds(ids: string[]): Promise<ProductEntity[]>;
   create(

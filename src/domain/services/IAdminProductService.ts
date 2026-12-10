@@ -4,6 +4,7 @@ import type {
 } from '../repositories/IProductRepository';
 import type {
   PaginatedResult,
+  ProductDimensions,
   ProductEntity,
   ProductStatus,
   StoreSlug,
@@ -16,6 +17,7 @@ export interface AdminProductListInput {
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   lowStock?: boolean;
   lowStockThreshold?: number;
   search?: string;
@@ -24,7 +26,8 @@ export interface AdminProductListInput {
 }
 
 export interface CreateProductInput {
-  store: StoreSlug;
+  store?: StoreSlug;
+  stores?: StoreSlug[];
   categoryId: string;
   subcategory?: string | null;
   name: string;
@@ -37,6 +40,7 @@ export interface CreateProductInput {
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   tag?: string | null;
   image: string;
   gallery?: string[];
@@ -44,11 +48,16 @@ export interface CreateProductInput {
   specs?: Record<string, string> | null;
   sizes?: string[];
   colors?: string[];
+  weight?: string | null;
+  dimensions?: ProductDimensions | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   variants?: ProductVariantInput[];
 }
 
 export interface UpdateProductInput {
   store?: StoreSlug;
+  stores?: StoreSlug[];
   categoryId?: string;
   subcategory?: string | null;
   name?: string;
@@ -61,6 +70,7 @@ export interface UpdateProductInput {
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   tag?: string | null;
   image?: string;
   gallery?: string[];
@@ -68,6 +78,10 @@ export interface UpdateProductInput {
   specs?: Record<string, string> | null;
   sizes?: string[];
   colors?: string[];
+  weight?: string | null;
+  dimensions?: ProductDimensions | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   variants?: ProductVariantInput[];
 }
 

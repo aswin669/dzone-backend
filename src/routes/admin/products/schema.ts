@@ -15,8 +15,12 @@ export const productEntitySchema = {
   type: 'object',
   properties: {
     id: { type: 'string', format: 'uuid' },
-    store: { type: 'string', enum: ['dream-moto', 'dream-decore'] },
-    categoryId: { type: 'string', format: 'uuid' },
+    store: { type: 'string', enum: ['d-zone', 'dream-moto', 'dream-decore'] },
+    stores: {
+      type: 'array',
+      items: { type: 'string', enum: ['d-zone', 'dream-moto', 'dream-decore'] },
+    },
+    categoryId: { type: 'string' },
     category: {
       type: 'object',
       properties: {
@@ -36,6 +40,7 @@ export const productEntitySchema = {
     status: { type: 'string', enum: ['Active', 'Draft', 'Archived'] },
     isFeatured: { type: 'boolean' },
     isBestseller: { type: 'boolean' },
+    isNewArrival: { type: 'boolean' },
     tag: { type: ['string', 'null'] },
     image: { type: 'string' },
     gallery: { type: 'array', items: { type: 'string' } },
@@ -43,6 +48,10 @@ export const productEntitySchema = {
     specs: { type: ['object', 'null'], additionalProperties: true },
     sizes: { type: 'array', items: { type: 'string' } },
     colors: { type: 'array', items: { type: 'string' } },
+    weight: { type: ['string', 'null'] },
+    dimensions: { type: ['object', 'null'], additionalProperties: true },
+    seoTitle: { type: ['string', 'null'] },
+    seoDescription: { type: ['string', 'null'] },
     rating: { type: 'number' },
     ratingCount: { type: 'integer' },
     variants: { type: 'array', items: productVariantSchema },

@@ -19,6 +19,7 @@ import type {
   DashboardCategoryBreakdown,
   DashboardDailySale,
   DashboardMonthlyRevenue,
+  DashboardStorefrontRevenue,
   DashboardTopProduct,
 } from '../../domain/types/visitor';
 import { fromPrismaStore, toPrismaStore } from '../../utils/store';
@@ -104,7 +105,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     ] = await Promise.all([
       prisma.order.findMany({
         where: { ...storeFilter, createdAt: { gte: since } },
-        select: { total: true, orderStatus: true, createdAt: true },
+        select: { total: true, orderStatus: true, store: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
       }),
       prisma.order.aggregate({
@@ -148,6 +149,10 @@ export class AnalyticsRepository implements IAnalyticsRepository {
 
     const dailyMap = new Map<string, DashboardDailySale>();
     const monthlyMap = new Map<string, DashboardMonthlyRevenue>();
+    const storefrontMap = new Map<
+      StoreSlug,
+      { store: StoreSlug; revenue: number; orders: number }
+    >();
     const monthNames = [
       'Jan',
       'Feb',
@@ -200,6 +205,16 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       mEntry.revenue = Number((mEntry.revenue + amt).toFixed(2));
       mEntry.orders += 1;
       monthlyMap.set(isoMonth, mEntry);
+
+      const orderStore = fromPrismaStore(o.store);
+      const sEntry = storefrontMap.get(orderStore) ?? {
+        store: orderStore,
+        revenue: 0,
+        orders: 0,
+      };
+      sEntry.revenue = Number((sEntry.revenue + amt).toFixed(2));
+      sEntry.orders += 1;
+      storefrontMap.set(orderStore, sEntry);
     }
 
     const prevRevenue = prevRevenueAgg._sum.total
@@ -260,6 +275,16 @@ export class AnalyticsRepository implements IAnalyticsRepository {
           catTotalRev > 0 ? Math.round((c.revenue / catTotalRev) * 100) : 0,
       }));
 
+    const revenueByStorefront: DashboardStorefrontRevenue[] = Array.from(
+      storefrontMap.values(),
+    )
+      .sort((a, b) => b.revenue - a.revenue)
+      .map((s) => ({
+        ...s,
+        percent:
+          totalRevenue > 0 ? Math.round((s.revenue / totalRevenue) * 100) : 0,
+      }));
+
     return {
       kpis: {
         totalRevenue: Number(totalRevenue.toFixed(2)),
@@ -276,6 +301,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       monthlyRevenue: Array.from(monthlyMap.values()),
       topProducts,
       categoryBreakdown,
+      revenueByStorefront,
     };
   }
 

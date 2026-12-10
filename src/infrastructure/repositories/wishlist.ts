@@ -3,7 +3,7 @@ import { ProductStatus } from '@prisma/client';
 import type { IWishlistRepository } from '../../domain/repositories/IWishlistRepository';
 import type { StoreSlug } from '../../domain/types/catalog';
 import type { WishlistProductItem } from '../../domain/types/wishlist';
-import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import { resolveStoresFromRow, toPrismaStore } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
@@ -17,7 +17,7 @@ export class WishlistRepository implements IWishlistRepository {
         userId,
         product: {
           status: ProductStatus.Active,
-          ...(store ? { store: toPrismaStore(store) } : {}),
+          ...(store ? { stores: { has: toPrismaStore(store) } } : {}),
         },
       },
       include: {
@@ -25,6 +25,7 @@ export class WishlistRepository implements IWishlistRepository {
           select: {
             id: true,
             store: true,
+            stores: true,
             name: true,
             slug: true,
             price: true,
@@ -45,7 +46,7 @@ export class WishlistRepository implements IWishlistRepository {
       wishlistItemId: i.id,
       addedAt: i.createdAt,
       id: i.product.id,
-      store: fromPrismaStore(i.product.store),
+      store: resolveStoresFromRow(i.product.stores, i.product.store)[0],
       name: i.product.name,
       slug: i.product.slug,
       price: Number(i.product.price),

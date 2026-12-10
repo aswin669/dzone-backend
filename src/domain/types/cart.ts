@@ -41,6 +41,7 @@ export interface CartEntity {
   itemCount: number;
   subtotal: number;
   storeSubtotals: {
+    'd-zone': number;
     'dream-moto': number;
     'dream-decore': number;
   };

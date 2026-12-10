@@ -13,12 +13,14 @@ import type {
 
 export interface PlaceOrderItemInput {
   productId: string;
+  originStore?: StoreSlug;
   size?: string | null;
   color?: string | null;
   qty: number;
 }
 
 export interface PlaceOrderInput {
+  originStore?: StoreSlug;
   customerName: string;
   customerEmail: string;
   customerPhone: string;

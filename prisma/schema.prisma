@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum StoreType {
+  d_zone       @map("d-zone")
   dream_moto   @map("dream-moto")
   dream_decore @map("dream-decore")
 }
@@ -142,52 +143,61 @@ model Address {
 
 model Category {
   id            String         @id @default(cuid())
-  store         StoreType
+  store         StoreType?
+  stores        StoreType[]    @default([])
   name          String
-  slug          String
+  slug          String         @unique
   icon          String?
   image         String?
+  bannerImage   String?
   description   String?
   subcategories String[]       @default([])
   status        CategoryStatus @default(Active)
+  isVisible     Boolean        @default(true)
   sortOrder     Int            @default(0)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
   products Product[]
 
-  @@unique([store, slug])
-  @@index([store, status])
+  @@index([stores], type: Gin)
+  @@index([status])
   @@map("categories")
 }
 
 model Product {
-  id           String        @id @default(cuid())
-  store        StoreType
-  categoryId   String
-  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  subcategory  String?
-  name         String
-  slug         String
-  sku          String        @unique
-  price        Decimal       @db.Decimal(12, 2)
-  oldPrice     Decimal?      @db.Decimal(12, 2)
-  discount     Int?
-  stock        Int           @default(0)
-  status       ProductStatus @default(Active)
-  isFeatured   Boolean       @default(false)
-  isBestseller Boolean       @default(false)
-  tag          String?
-  image        String
-  gallery      String[]      @default([])
-  description  String?
-  specs        Json?
-  sizes        String[]      @default([])
-  colors       String[]      @default([])
-  rating       Float         @default(0)
-  ratingCount  Int           @default(0)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  store          StoreType?
+  stores         StoreType[]   @default([])
+  categoryId     String
+  category       Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  subcategory    String?
+  name           String
+  slug           String        @unique
+  sku            String        @unique
+  price          Decimal       @db.Decimal(12, 2)
+  oldPrice       Decimal?      @db.Decimal(12, 2)
+  discount       Int?
+  stock          Int           @default(0)
+  status         ProductStatus @default(Active)
+  isFeatured     Boolean       @default(false)
+  isBestseller   Boolean       @default(false)
+  isNewArrival   Boolean       @default(false)
+  tag            String?
+  image          String
+  gallery        String[]      @default([])
+  description    String?
+  specs          Json?
+  sizes          String[]      @default([])
+  colors         String[]      @default([])
+  weight         String?
+  dimensions     Json?
+  seoTitle       String?
+  seoDescription String?
+  rating         Float         @default(0)
+  ratingCount    Int           @default(0)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   variants     ProductVariant[]
   orderItems   OrderItem[]
@@ -196,8 +206,8 @@ model Product {
   wishlist     WishlistItem[]
   cartItems    CartItem[]
 
-  @@unique([store, slug])
-  @@index([store, status])
+  @@index([stores], type: Gin)
+  @@index([status])
   @@index([categoryId])
   @@map("products")
 }

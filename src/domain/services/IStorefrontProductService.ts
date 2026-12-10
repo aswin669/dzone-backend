@@ -14,6 +14,7 @@ export interface StorefrontProductListInput {
   maxPrice?: number;
   isFeatured?: boolean;
   isBestseller?: boolean;
+  isNewArrival?: boolean;
   sort?: ProductSort;
   page?: number;
   limit?: number;

@@ -1,10 +1,18 @@
 import { z } from 'zod';
 
 export const normalizedStoreSchema = z.preprocess((val) => {
-  if (val === 'DREAM_MOTO') return 'dream-moto';
-  if (val === 'DREAM_DECORE') return 'dream-decore';
+  if (typeof val === 'string') {
+    const upper = val.trim().toUpperCase();
+    if (upper === 'D_ZONE' || upper === 'D-ZONE' || upper === 'DZONE') {
+      return 'd-zone';
+    }
+    if (upper === 'DREAM_MOTO' || upper === 'DREAM-MOTO') return 'dream-moto';
+    if (upper === 'DREAM_DECORE' || upper === 'DREAM-DECORE') {
+      return 'dream-decore';
+    }
+  }
   return val;
-}, z.enum(['dream-moto', 'dream-decore']));
+}, z.enum(['d-zone', 'dream-moto', 'dream-decore']));
 
 export const myOrdersQuerySchema = z.object({
   store: normalizedStoreSchema.optional(),
@@ -35,12 +43,14 @@ export const shippingAddressSchema = z.object({
 
 export const placeOrderItemSchema = z.object({
   productId: z.string().cuid(),
+  originStore: normalizedStoreSchema.optional(),
   size: z.string().trim().min(1).nullable().optional(),
   color: z.string().trim().min(1).nullable().optional(),
   qty: z.number().int().min(1).max(100),
 });
 
 export const placeOrderBodySchema = z.object({
+  originStore: normalizedStoreSchema.optional(),
   customerName: z.string().trim().min(1).max(150),
   customerEmail: z.string().email(),
   customerPhone: z.string().trim().min(6).max(30),

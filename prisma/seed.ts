@@ -214,8 +214,10 @@ async function main() {
   const categoryMap = new Map<string, string>();
   for (const cat of categoriesData) {
     const saved = await prisma.category.upsert({
-      where: { store_slug: { store: cat.store, slug: cat.slug } },
+      where: { slug: cat.slug },
       update: {
+        store: cat.store,
+        stores: [cat.store],
         name: cat.name,
         icon: cat.icon,
         image: cat.image,
@@ -226,6 +228,7 @@ async function main() {
       },
       create: {
         ...cat,
+        stores: [cat.store],
         status: CategoryStatus.Active,
       },
     });
@@ -428,6 +431,7 @@ async function main() {
       const created = await prisma.product.create({
         data: {
           store: p.store,
+          stores: [p.store],
           categoryId,
           subcategory: p.subcategory,
           name: p.name,
