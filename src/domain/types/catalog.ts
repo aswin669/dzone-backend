@@ -25,13 +25,31 @@ export interface CategoryEntity {
   image: string | null;
   bannerImage: string | null;
   description: string | null;
+  /** Names of the child categories (kept for older clients; see `children`). */
   subcategories: string[];
   status: CategoryStatus;
   isVisible: boolean;
   sortOrder: number;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  /** Set on subcategories; null on top-level categories. */
+  parentId: string | null;
+  /** Subcategories, when loaded. Never nested deeper than one level. */
+  children?: CategoryEntity[];
   productCount?: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** What removing a storefront from a category would hide. */
+export interface CategoryStoreImpact {
+  categoryId: string;
+  store: StoreSlug;
+  productsAffected: number;
+  publishedProductsAffected: number;
+  /** Published products that are on no other storefront and would vanish entirely. */
+  publishedOnlyOnThisStore: number;
+  sample: Array<{ id: string; name: string; sku: string }>;
 }
 
 export interface ProductVariantEntity {
@@ -54,6 +72,7 @@ export interface ProductEntity {
     name: string;
     slug: string;
   };
+  subcategoryId: string | null;
   subcategory: string | null;
   name: string;
   slug: string;

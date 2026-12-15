@@ -108,14 +108,22 @@ export class MarketingService implements IMarketingService {
   }
 
   async createDeal(input: CreateLimitedDealData): Promise<LimitedDealEntity> {
-    const product = await this.productRepo.findById(input.productId);
+    await this.assertProductOnStore(input.productId, input.store);
+    return this.marketingRepo.createDeal(input);
+  }
+
+  /** A deal runs on one storefront, so the product must be listed there. */
+  private async assertProductOnStore(
+    productId: string,
+    store: StoreSlug,
+  ): Promise<void> {
+    const product = await this.productRepo.findById(productId);
     if (!product) throw new NotFoundError('Product not found');
-    if (product.store !== input.store) {
+    if (!product.stores.includes(store)) {
       throw new BadRequestError(
-        `Product belongs to store "${product.store}", not "${input.store}"`,
+        `Product is not listed on "${store}" (listed on: ${product.stores.join(', ') || 'no storefront'})`,
       );
     }
-    return this.marketingRepo.createDeal(input);
   }
 
   async updateDeal(
@@ -124,6 +132,12 @@ export class MarketingService implements IMarketingService {
   ): Promise<LimitedDealEntity> {
     const existing = await this.marketingRepo.findDealById(id);
     if (!existing) throw new NotFoundError('Limited deal not found');
+    if (input.store !== undefined || input.productId !== undefined) {
+      await this.assertProductOnStore(
+        input.productId ?? existing.productId,
+        input.store ?? existing.store,
+      );
+    }
     return this.marketingRepo.updateDeal(id, input);
   }
 

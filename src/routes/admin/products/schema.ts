@@ -15,7 +15,10 @@ export const productEntitySchema = {
   type: 'object',
   properties: {
     id: { type: 'string', format: 'uuid' },
-    store: { type: 'string', enum: ['d-zone', 'dream-moto', 'dream-decore'] },
+    store: {
+      type: ['string', 'null'],
+      enum: ['d-zone', 'dream-moto', 'dream-decore', null],
+    },
     stores: {
       type: 'array',
       items: { type: 'string', enum: ['d-zone', 'dream-moto', 'dream-decore'] },
@@ -29,6 +32,7 @@ export const productEntitySchema = {
         slug: { type: 'string' },
       },
     },
+    subcategoryId: { type: ['string', 'null'] },
     subcategory: { type: ['string', 'null'] },
     name: { type: 'string' },
     slug: { type: 'string' },

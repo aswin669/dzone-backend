@@ -6,16 +6,20 @@ import type {
 import type {
   AdminActor,
   AdminProductListInput,
+  BulkStorefrontChangeResult,
   CreateProductInput,
   IAdminProductService,
   QuickStockUpdateInput,
+  StorefrontChangeInput,
   UpdateProductInput,
   UpdateProductStatusInput,
 } from '../../../domain/services/IAdminProductService';
 import type { IInventoryService } from '../../../domain/services/IInventoryService';
 import type {
+  CategoryEntity,
   PaginatedResult,
   ProductEntity,
+  ProductStatus,
   StoreSlug,
 } from '../../../domain/types/catalog';
 import {
@@ -26,17 +30,44 @@ import {
 import { computeDiscountPercent } from '../../../utils/store';
 import { runTransaction } from '../../../utils/transaction';
 
+const STORE_LABELS: Record<StoreSlug, string> = {
+  'd-zone': 'D-Zone',
+  'dream-moto': 'Dream Moto',
+  'dream-decore': 'Decore Dreams',
+};
+
+const labelStores = (stores: StoreSlug[]) =>
+  stores.map((s) => STORE_LABELS[s]).join(', ');
+
+/**
+ * `stores` wins when sent, even as an empty list (a Draft may have none);
+ * the legacy single `store` is accepted for older clients.
+ */
 function resolveStores(
   stores?: StoreSlug[],
   store?: StoreSlug,
 ): StoreSlug[] | undefined {
-  if (stores && stores.length > 0) {
-    return Array.from(new Set(stores));
-  }
-  if (store) {
-    return [store];
-  }
+  if (stores !== undefined) return Array.from(new Set(stores));
+  if (store) return [store];
   return undefined;
+}
+
+function assertPublishable(status: ProductStatus, stores: StoreSlug[]): void {
+  if (status === 'Active' && stores.length === 0) {
+    throw new BadRequestError(
+      'Select at least one storefront before publishing, or save the product as Draft',
+    );
+  }
+}
+
+interface Placement {
+  subcategoryId: string | null;
+  subcategory: string | null;
+}
+
+interface StorefrontPlan {
+  next: StoreSlug[];
+  removed: StoreSlug[];
 }
 
 export class AdminProductService implements IAdminProductService {
@@ -53,6 +84,8 @@ export class AdminProductService implements IAdminProductService {
       store: input.store,
       categoryId: input.categoryId,
       subcategory: input.subcategory,
+      subcategoryId: input.subcategoryId,
+      stock: input.stock,
       status: input.status,
       isFeatured: input.isFeatured,
       isBestseller: input.isBestseller,
@@ -77,21 +110,15 @@ export class AdminProductService implements IAdminProductService {
     input: CreateProductInput,
     actor?: AdminActor,
   ): Promise<ProductEntity> {
-    const stores = resolveStores(input.stores, input.store);
-    if (!stores || stores.length === 0) {
-      throw new BadRequestError('At least one storefront must be selected');
-    }
+    const stores = resolveStores(input.stores, input.store) ?? [];
+    assertPublishable(input.status ?? 'Active', stores);
 
-    const category = await this.categoryRepo.findById(input.categoryId);
-    if (!category) {
-      throw new NotFoundError('Category not found');
-    }
-    const hasOverlap = stores.some((s) => category.stores.includes(s));
-    if (!hasOverlap) {
-      throw new BadRequestError(
-        `Category "${category.name}" is only assigned to [${category.stores.join(', ')}]`,
-      );
-    }
+    const category = await this.loadTopLevelCategory(input.categoryId);
+    this.assertCategoryCoversStores(category, stores);
+    const placement = this.resolveSubcategory(category, input) ?? {
+      subcategoryId: null,
+      subcategory: null,
+    };
 
     const existingSlug = await this.productRepo.findBySlug(input.slug);
     if (existingSlug) {
@@ -114,11 +141,18 @@ export class AdminProductService implements IAdminProductService {
         ? input.discount
         : computeDiscountPercent(input.price, input.oldPrice);
 
-    const { store: _legacyStore, stores: _stores, ...rest } = input;
+    const {
+      store: _legacyStore,
+      stores: _stores,
+      subcategory: _subcategory,
+      subcategoryId: _subcategoryId,
+      ...rest
+    } = input;
     return runTransaction(async (tx) => {
       const created = await this.productRepo.create(
         {
           ...rest,
+          ...placement,
           stores,
           stock: totalStock,
           discount,
@@ -165,22 +199,29 @@ export class AdminProductService implements IAdminProductService {
 
     const resolvedStores = resolveStores(input.stores, input.store);
     const targetStores = resolvedStores ?? existing.stores;
-    const targetCategoryId = input.categoryId ?? existing.categoryId;
+    assertPublishable(input.status ?? existing.status, targetStores);
 
-    if (targetStores.length === 0) {
-      throw new BadRequestError('At least one storefront must be selected');
-    }
-
-    if (input.categoryId !== undefined || resolvedStores !== undefined) {
-      const category = await this.categoryRepo.findById(targetCategoryId);
-      if (!category) {
-        throw new NotFoundError('Category not found');
-      }
-      const hasOverlap = targetStores.some((s) => category.stores.includes(s));
-      if (!hasOverlap) {
-        throw new BadRequestError(
-          `Category "${category.name}" is only assigned to [${category.stores.join(', ')}]`,
+    const categoryChanged =
+      input.categoryId !== undefined && input.categoryId !== existing.categoryId;
+    let placement: Placement | undefined;
+    if (
+      input.categoryId !== undefined ||
+      resolvedStores !== undefined ||
+      input.subcategoryId !== undefined ||
+      input.subcategory !== undefined
+    ) {
+      const category = await this.loadTopLevelCategory(
+        input.categoryId ?? existing.categoryId,
+      );
+      this.assertCategoryCoversStores(category, targetStores);
+      placement = this.resolveSubcategory(category, input);
+      // Moving to another category without naming a subcategory: keep the
+      // current one only if it also belongs to the new category.
+      if (placement === undefined && categoryChanged) {
+        const stillValid = category.children?.some(
+          (c) => c.id === existing.subcategoryId,
         );
+        if (!stillValid) placement = { subcategoryId: null, subcategory: null };
       }
     }
 
@@ -208,6 +249,10 @@ export class AdminProductService implements IAdminProductService {
           ? computeDiscountPercent(nextPrice, nextOldPrice)
           : undefined;
 
+    const removedStores = resolvedStores
+      ? existing.stores.filter((s) => !resolvedStores.includes(s))
+      : [];
+
     return runTransaction(async (tx) => {
       let computedStock = input.stock;
       if (input.variants !== undefined) {
@@ -221,12 +266,15 @@ export class AdminProductService implements IAdminProductService {
         variants: _variants,
         store: _legacyStore,
         stores: _stores,
+        subcategory: _subcategory,
+        subcategoryId: _subcategoryId,
         ...productFields
       } = input;
       const updated = await this.productRepo.update(
         id,
         {
           ...productFields,
+          ...(placement ?? {}),
           ...(resolvedStores !== undefined ? { stores: resolvedStores } : {}),
           ...(computedStock !== undefined ? { stock: computedStock } : {}),
           ...(computedDiscount !== undefined
@@ -235,6 +283,8 @@ export class AdminProductService implements IAdminProductService {
         },
         tx,
       );
+
+      await this.productRepo.detachFromStorefronts(id, removedStores, tx);
 
       // Variants are replaced wholesale on edit, so record the change at
       // product level (total stock) rather than per variant.
@@ -265,13 +315,92 @@ export class AdminProductService implements IAdminProductService {
       throw new NotFoundError('Product not found');
     }
 
-    if (input.status === 'Active' && existing.stores.length === 0) {
-      throw new BadRequestError(
-        'At least one storefront must be assigned before publishing',
-      );
+    if (input.status !== undefined) {
+      assertPublishable(input.status, existing.stores);
     }
 
     return this.productRepo.updateStatusAndFeatured(id, input);
+  }
+
+  async updateStorefronts(
+    id: string,
+    change: StorefrontChangeInput,
+  ): Promise<ProductEntity> {
+    const product = await this.productRepo.findById(id);
+    if (!product) {
+      throw new NotFoundError('Product not found');
+    }
+
+    const plan = this.planStorefrontChange(
+      product,
+      await this.loadTopLevelCategory(product.categoryId),
+      change,
+    );
+    if (typeof plan === 'string') {
+      throw new BadRequestError(plan);
+    }
+
+    return runTransaction(async (tx) => {
+      const updated = await this.productRepo.update(
+        id,
+        { stores: plan.next },
+        tx,
+      );
+      await this.productRepo.detachFromStorefronts(id, plan.removed, tx);
+      return updated;
+    });
+  }
+
+  async bulkUpdateStorefronts(
+    productIds: string[],
+    change: StorefrontChangeInput,
+  ): Promise<BulkStorefrontChangeResult> {
+    const ids = Array.from(new Set(productIds));
+    const products = await this.productRepo.findByIds(ids);
+    const found = new Map(products.map((p) => [p.id, p]));
+
+    const categories = new Map<string, CategoryEntity>();
+    const plans = new Map<string, StorefrontPlan>();
+    const errors: Array<{ productId: string; name?: string; reason: string }> =
+      [];
+
+    for (const id of ids) {
+      const product = found.get(id);
+      if (!product) {
+        errors.push({ productId: id, reason: 'Product not found' });
+        continue;
+      }
+      let category = categories.get(product.categoryId);
+      if (!category) {
+        category = await this.loadTopLevelCategory(product.categoryId);
+        categories.set(product.categoryId, category);
+      }
+      const plan = this.planStorefrontChange(product, category, change);
+      if (typeof plan === 'string') {
+        errors.push({ productId: id, name: product.name, reason: plan });
+      } else {
+        plans.set(id, plan);
+      }
+    }
+
+    if (errors.length > 0) {
+      throw new BadRequestError(
+        `No products were changed: ${errors.length} of ${ids.length} cannot be updated`,
+        { errors },
+      );
+    }
+
+    const updated = await runTransaction(async (tx) => {
+      const results: ProductEntity[] = [];
+      for (const [id, plan] of plans) {
+        results.push(
+          await this.productRepo.update(id, { stores: plan.next }, tx),
+        );
+        await this.productRepo.detachFromStorefronts(id, plan.removed, tx);
+      }
+      return results;
+    });
+    return { updated };
   }
 
   async updateStock(
@@ -334,5 +463,107 @@ export class AdminProductService implements IAdminProductService {
       throw new NotFoundError('Product not found');
     }
     await this.productRepo.delete(id);
+  }
+
+  private async loadTopLevelCategory(id: string): Promise<CategoryEntity> {
+    const category = await this.categoryRepo.findById(id);
+    if (!category) {
+      throw new NotFoundError('Category not found');
+    }
+    if (category.parentId) {
+      throw new BadRequestError(
+        'Products are filed under a top-level category; pass the subcategory as subcategoryId',
+      );
+    }
+    return category;
+  }
+
+  /**
+   * A product only shows on a storefront when its category is on that
+   * storefront too, so every storefront ticked on the product must be one of
+   * the category's. (Checking here keeps the checkbox honest.)
+   */
+  private assertCategoryCoversStores(
+    category: CategoryEntity,
+    stores: StoreSlug[],
+  ): void {
+    const missing = stores.filter((s) => !category.stores.includes(s));
+    if (missing.length > 0) {
+      throw new BadRequestError(
+        `Category "${category.name}" is not on ${labelStores(missing)}. Add that storefront to the category first, or choose another category.`,
+        { missingStores: missing, categoryStores: category.stores },
+      );
+    }
+  }
+
+  /**
+   * Returns the subcategory to store, or undefined when the input does not
+   * mention one. `subcategoryId` wins; the legacy `subcategory` name must
+   * match one of the category's subcategories.
+   */
+  private resolveSubcategory(
+    category: CategoryEntity,
+    input: { subcategoryId?: string | null; subcategory?: string | null },
+  ): Placement | undefined {
+    const children = category.children ?? [];
+
+    if (input.subcategoryId !== undefined) {
+      if (input.subcategoryId === null) {
+        return { subcategoryId: null, subcategory: null };
+      }
+      const child = children.find((c) => c.id === input.subcategoryId);
+      if (!child) {
+        throw new BadRequestError(
+          `That subcategory does not belong to "${category.name}"`,
+        );
+      }
+      return { subcategoryId: child.id, subcategory: child.name };
+    }
+
+    if (input.subcategory !== undefined) {
+      if (input.subcategory === null) {
+        return { subcategoryId: null, subcategory: null };
+      }
+      const wanted = input.subcategory.trim().toLowerCase();
+      const child = children.find((c) => c.name.toLowerCase() === wanted);
+      if (!child) {
+        throw new BadRequestError(
+          `"${category.name}" has no subcategory named "${input.subcategory}"`,
+        );
+      }
+      return { subcategoryId: child.id, subcategory: child.name };
+    }
+
+    return undefined;
+  }
+
+  /** Returns the new storefront list, or a reason the change is not allowed. */
+  private planStorefrontChange(
+    product: ProductEntity,
+    category: CategoryEntity,
+    change: StorefrontChangeInput,
+  ): StorefrontPlan | string {
+    const conflicting = change.add.filter((s) => change.remove.includes(s));
+    if (conflicting.length > 0) {
+      return `Cannot both add and remove ${labelStores(conflicting)}`;
+    }
+
+    const missing = change.add.filter((s) => !category.stores.includes(s));
+    if (missing.length > 0) {
+      return `Category "${category.name}" is not on ${labelStores(missing)}`;
+    }
+
+    const next = [
+      ...product.stores.filter((s) => !change.remove.includes(s)),
+      ...change.add.filter((s) => !product.stores.includes(s)),
+    ];
+    if (product.status === 'Active' && next.length === 0) {
+      return 'A published product must stay on at least one storefront. Move it to Draft first.';
+    }
+
+    return {
+      next,
+      removed: product.stores.filter((s) => change.remove.includes(s)),
+    };
   }
 }

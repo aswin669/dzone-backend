@@ -5,7 +5,9 @@ import { BadRequestError } from '../../../utils/errors';
 import {
   adminCategoryListQuerySchema,
   categoryIdParamSchema,
+  categoryImpactQuerySchema,
   createCategoryBodySchema,
+  createSubcategoryBodySchema,
   updateCategoryBodySchema,
   updateCategoryStatusBodySchema,
 } from './dto';
@@ -103,6 +105,65 @@ const adminCategoriesController: FastifyPluginAsync = async (fastify) => {
     );
     return reply.status(200).send({ status: 'success', data: updated });
   });
+
+  fastify.post(
+    '/:id/subcategories',
+    {
+      schema: {
+        tags: ['Admin Categories'],
+        security: [{ bearerAuth: [] }],
+        summary:
+          'Create a subcategory under a top-level category (inherits its storefronts)',
+      },
+    },
+    async (request, reply) => {
+      const params = categoryIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid category ID', params.error.flatten());
+      }
+      const body = createSubcategoryBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError(
+          'Invalid subcategory payload',
+          body.error.flatten(),
+        );
+      }
+
+      const created = await fastify.di.adminCategoryService.createSubcategory(
+        params.data.id,
+        body.data,
+      );
+      return reply.status(201).send({ status: 'success', data: created });
+    },
+  );
+
+  fastify.get(
+    '/:id/impact',
+    {
+      schema: {
+        tags: ['Admin Categories'],
+        security: [{ bearerAuth: [] }],
+        summary:
+          'Preview how many products would be hidden if ?store= were removed from this category',
+      },
+    },
+    async (request, reply) => {
+      const params = categoryIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid category ID', params.error.flatten());
+      }
+      const query = categoryImpactQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        throw new BadRequestError('Invalid query parameters', query.error.flatten());
+      }
+
+      const impact = await fastify.di.adminCategoryService.getStoreImpact(
+        params.data.id,
+        query.data.store,
+      );
+      return reply.status(200).send({ status: 'success', data: impact });
+    },
+  );
 
   fastify.delete('/:id', async (request, reply) => {
     const params = categoryIdParamSchema.safeParse(request.params);

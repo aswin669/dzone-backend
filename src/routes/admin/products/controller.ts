@@ -4,11 +4,13 @@ import { requireAdmin, requirePermission } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import {
   adminProductListQuerySchema,
+  bulkUpdateStorefrontsBodySchema,
   createProductBodySchema,
   productIdParamSchema,
   quickStockUpdateBodySchema,
   updateProductBodySchema,
   updateProductStatusBodySchema,
+  updateStorefrontsBodySchema,
 } from './dto';
 import { productEntitySchema } from './schema';
 
@@ -139,6 +141,69 @@ const adminProductsController: FastifyPluginAsync = async (fastify) => {
     );
     return reply.status(200).send({ status: 'success', data: updated });
   });
+
+  fastify.patch(
+    '/:id/storefronts',
+    {
+      schema: {
+        tags: ['Admin Products'],
+        security: [{ bearerAuth: [] }],
+        summary:
+          'Add/remove storefronts on one product. Removing hides it there; the product is never deleted.',
+      },
+    },
+    async (request, reply) => {
+      const params = productIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid product ID', params.error.flatten());
+      }
+      const body = updateStorefrontsBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError(
+          'Invalid storefront payload',
+          body.error.flatten(),
+        );
+      }
+
+      const updated = await fastify.di.adminProductService.updateStorefronts(
+        params.data.id,
+        body.data,
+      );
+      return reply.status(200).send({ status: 'success', data: updated });
+    },
+  );
+
+  fastify.post(
+    '/bulk/storefronts',
+    {
+      schema: {
+        tags: ['Admin Products'],
+        security: [{ bearerAuth: [] }],
+        summary:
+          'Add/remove storefronts on many products at once (all-or-nothing; errors list every product that cannot change)',
+      },
+    },
+    async (request, reply) => {
+      const body = bulkUpdateStorefrontsBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError(
+          'Invalid storefront payload',
+          body.error.flatten(),
+        );
+      }
+
+      const { productIds, ...change } = body.data;
+      const result = await fastify.di.adminProductService.bulkUpdateStorefronts(
+        productIds,
+        change,
+      );
+      return reply.status(200).send({
+        status: 'success',
+        data: result.updated,
+        meta: { updated: result.updated.length },
+      });
+    },
+  );
 
   fastify.delete('/:id', async (request, reply) => {
     const params = productIdParamSchema.safeParse(request.params);

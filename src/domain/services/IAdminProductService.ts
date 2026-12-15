@@ -14,6 +14,8 @@ export interface AdminProductListInput {
   store?: StoreSlug;
   categoryId?: string;
   subcategory?: string;
+  subcategoryId?: string;
+  stock?: 'in' | 'low' | 'out';
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
@@ -29,6 +31,7 @@ export interface CreateProductInput {
   store?: StoreSlug;
   stores?: StoreSlug[];
   categoryId: string;
+  subcategoryId?: string | null;
   subcategory?: string | null;
   name: string;
   slug: string;
@@ -59,6 +62,7 @@ export interface UpdateProductInput {
   store?: StoreSlug;
   stores?: StoreSlug[];
   categoryId?: string;
+  subcategoryId?: string | null;
   subcategory?: string | null;
   name?: string;
   slug?: string;
@@ -83,6 +87,15 @@ export interface UpdateProductInput {
   seoTitle?: string | null;
   seoDescription?: string | null;
   variants?: ProductVariantInput[];
+}
+
+export interface StorefrontChangeInput {
+  add: StoreSlug[];
+  remove: StoreSlug[];
+}
+
+export interface BulkStorefrontChangeResult {
+  updated: ProductEntity[];
 }
 
 export interface UpdateProductStatusInput {
@@ -121,6 +134,19 @@ export interface IAdminProductService {
     input: QuickStockUpdateInput,
     actor?: AdminActor,
   ): Promise<ProductEntity>;
+  /**
+   * Adds/removes storefronts without touching anything else. Removing never
+   * deletes the product; it only hides it on those storefronts.
+   */
+  updateStorefronts(
+    id: string,
+    change: StorefrontChangeInput,
+  ): Promise<ProductEntity>;
+  /** All-or-nothing: if any product cannot change, none do. */
+  bulkUpdateStorefronts(
+    productIds: string[],
+    change: StorefrontChangeInput,
+  ): Promise<BulkStorefrontChangeResult>;
   getLowStock(threshold: number, store?: StoreSlug): Promise<LowStockItem[]>;
   delete(id: string): Promise<void>;
 }

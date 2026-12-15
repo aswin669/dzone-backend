@@ -13,6 +13,8 @@ export interface AdminProductFilter {
   store?: StoreSlug;
   categoryId?: string;
   subcategory?: string;
+  subcategoryId?: string;
+  stock?: 'in' | 'low' | 'out';
   status?: ProductStatus;
   isFeatured?: boolean;
   isBestseller?: boolean;
@@ -51,6 +53,7 @@ export interface ProductVariantInput {
 export interface CreateProductData {
   stores: StoreSlug[];
   categoryId: string;
+  subcategoryId?: string | null;
   subcategory?: string | null;
   name: string;
   slug: string;
@@ -80,6 +83,7 @@ export interface CreateProductData {
 export interface UpdateProductData {
   stores?: StoreSlug[];
   categoryId?: string;
+  subcategoryId?: string | null;
   subcategory?: string | null;
   name?: string;
   slug?: string;
@@ -163,6 +167,16 @@ export interface IProductRepository {
    * True when the product can be sold on `store`: published, assigned to the
    * store, and its category is active, visible and assigned to the store too.
    */
+  /**
+   * Side effects of taking a product off storefronts: deactivates its limited
+   * deals there and removes it from those storefronts' flash sales. The
+   * product row itself is untouched.
+   */
+  detachFromStorefronts(
+    productId: string,
+    stores: StoreSlug[],
+    tx: PrismaTransactionClient,
+  ): Promise<void>;
   isPurchasableInStore(
     productId: string,
     store: StoreSlug,

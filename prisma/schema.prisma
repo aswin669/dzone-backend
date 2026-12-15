@@ -156,26 +156,36 @@ model Address {
 }
 
 model Category {
-  id            String         @id @default(cuid())
-  store         StoreType?
-  stores        StoreType[]    @default([])
-  name          String
-  slug          String         @unique
-  icon          String?
-  image         String?
-  bannerImage   String?
-  description   String?
-  subcategories String[]       @default([])
-  status        CategoryStatus @default(Active)
-  isVisible     Boolean        @default(true)
-  sortOrder     Int            @default(0)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id             String         @id @default(cuid())
+  store          StoreType?
+  stores         StoreType[]    @default([])
+  name           String
+  slug           String         @unique
+  icon           String?
+  image          String?
+  bannerImage    String?
+  description    String?
+  /// Deprecated: names of child categories, kept in sync for old clients.
+  /// The source of truth is `children` (rows with parentId = this id).
+  subcategories  String[]       @default([])
+  status         CategoryStatus @default(Active)
+  isVisible      Boolean        @default(true)
+  sortOrder      Int            @default(0)
+  seoTitle       String?
+  seoDescription String?
+  /// Set on subcategories. Subcategories inherit `stores` from their parent.
+  parentId       String?
+  parent         Category?      @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children       Category[]     @relation("CategoryTree")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  products Product[]
+  products            Product[] @relation("ProductCategory")
+  subcategoryProducts Product[] @relation("ProductSubcategory")
 
   @@index([stores], type: Gin)
   @@index([status])
+  @@index([parentId])
   @@map("categories")
 }
 
@@ -184,8 +194,11 @@ model Product {
   store          StoreType?
   stores         StoreType[]   @default([])
   categoryId     String
-  category       Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category       Category      @relation("ProductCategory", fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Display name of the subcategory, kept in sync with subcategoryRef.name.
   subcategory    String?
+  subcategoryId  String?
+  subcategoryRef Category?     @relation("ProductSubcategory", fields: [subcategoryId], references: [id], onDelete: Restrict)
   name           String
   slug           String        @unique
   sku            String        @unique
@@ -224,6 +237,7 @@ model Product {
   @@index([stores], type: Gin)
   @@index([status])
   @@index([categoryId])
+  @@index([subcategoryId])
   @@map("products")
 }
 

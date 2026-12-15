@@ -31,7 +31,10 @@ export const adminProductListQuerySchema = z.object({
   store: storeSlugSchema.optional(),
   categoryId: z.string().cuid().optional(),
   subcategory: z.string().trim().min(1).optional(),
+  subcategoryId: z.string().cuid().optional(),
   status: productStatusSchema.optional(),
+  /** in: stock > 0, low: 0 < stock <= lowStockThreshold, out: stock = 0 */
+  stock: z.enum(['in', 'low', 'out']).optional(),
   isFeatured: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
@@ -56,8 +59,12 @@ export const adminProductListQuerySchema = z.object({
 
 const baseProductFields = {
   store: storeSlugSchema.optional(),
-  stores: z.array(storeSlugSchema).min(1).optional(),
+  // May be empty for a Draft; publishing requires at least one (enforced in
+  // the service and by a database CHECK constraint).
+  stores: z.array(storeSlugSchema).optional(),
   categoryId: z.string().cuid(),
+  subcategoryId: z.string().cuid().nullable().optional(),
+  /** Legacy: subcategory by name. Prefer subcategoryId. */
   subcategory: z.string().trim().min(1).nullable().optional(),
   name: z.string().trim().min(1).max(200),
   slug: z
@@ -92,13 +99,7 @@ const baseProductFields = {
   variants: z.array(productVariantInputSchema).optional(),
 };
 
-export const createProductBodySchema = z
-  .object(baseProductFields)
-  .refine(
-    (data) =>
-      (data.stores && data.stores.length > 0) || data.store !== undefined,
-    { message: 'At least one storefront must be selected' },
-  );
+export const createProductBodySchema = z.object(baseProductFields);
 
 export const updateProductBodySchema = z.object(baseProductFields).partial();
 
@@ -122,3 +123,26 @@ export const lowStockQuerySchema = z.object({
   threshold: z.coerce.number().int().min(0).optional(),
   limit: z.coerce.number().int().min(0).optional(),
 });
+
+const storefrontChangeFields = {
+  add: z.array(storeSlugSchema).default([]),
+  remove: z.array(storeSlugSchema).default([]),
+};
+
+const hasStorefrontChange = (data: { add: string[]; remove: string[] }) =>
+  data.add.length > 0 || data.remove.length > 0;
+
+export const updateStorefrontsBodySchema = z
+  .object(storefrontChangeFields)
+  .refine(hasStorefrontChange, {
+    message: 'Provide at least one storefront to add or remove',
+  });
+
+export const bulkUpdateStorefrontsBodySchema = z
+  .object({
+    productIds: z.array(z.string().cuid()).min(1).max(200),
+    ...storefrontChangeFields,
+  })
+  .refine(hasStorefrontChange, {
+    message: 'Provide at least one storefront to add or remove',
+  });

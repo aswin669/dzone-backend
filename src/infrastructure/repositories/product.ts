@@ -55,6 +55,7 @@ function mapProduct(row: ProductWithRelations): ProductEntity {
     stores,
     categoryId: row.categoryId,
     ...(row.category ? { category: row.category } : {}),
+    subcategoryId: row.subcategoryId,
     subcategory: row.subcategory,
     name: row.name,
     slug: row.slug,
@@ -93,6 +94,12 @@ export class ProductRepository implements IProductRepository {
     const where: Prisma.ProductWhereInput = {};
     if (filter.store) where.stores = { has: toPrismaStore(filter.store) };
     if (filter.categoryId) where.categoryId = filter.categoryId;
+    if (filter.subcategoryId) where.subcategoryId = filter.subcategoryId;
+    if (filter.stock === 'out') where.stock = 0;
+    if (filter.stock === 'in') where.stock = { gt: 0 };
+    if (filter.stock === 'low') {
+      where.stock = { gt: 0, lte: filter.lowStockThreshold ?? 5 };
+    }
     if (filter.subcategory) {
       where.subcategory = {
         equals: filter.subcategory,
@@ -164,14 +171,33 @@ export class ProductRepository implements IProductRepository {
     if (filter.store) {
       categoryWhere.stores = { has: toPrismaStore(filter.store) };
     }
-    if (filter.category) {
-      categoryWhere.OR = [{ id: filter.category }, { slug: filter.category }];
-    }
 
     const where: Prisma.ProductWhereInput = {
       status: PrismaProductStatus.Active,
       category: categoryWhere,
     };
+
+    if (filter.category) {
+      // `category` may name a top-level category or one of its subcategories.
+      const match: Prisma.CategoryWhereInput[] = [
+        { id: filter.category },
+        { slug: filter.category },
+      ];
+      where.AND = [
+        {
+          OR: [
+            { category: { OR: match } },
+            {
+              subcategoryRef: {
+                OR: match,
+                status: 'Active',
+                isVisible: true,
+              },
+            },
+          ],
+        },
+      ];
+    }
 
     if (filter.store) where.stores = { has: toPrismaStore(filter.store) };
     if (filter.subcategory) {
@@ -341,9 +367,10 @@ export class ProductRepository implements IProductRepository {
     const prismaStores = data.stores.map(toPrismaStore);
     const row = await client.product.create({
       data: {
-        store: prismaStores[0],
+        store: prismaStores[0] ?? null,
         stores: prismaStores,
         categoryId: data.categoryId,
+        subcategoryId: data.subcategoryId ?? null,
         subcategory: data.subcategory ?? null,
         name: data.name,
         slug: data.slug,
@@ -411,6 +438,11 @@ export class ProductRepository implements IProductRepository {
       updateData.category = { connect: { id: data.categoryId } };
     }
     if (data.subcategory !== undefined) updateData.subcategory = data.subcategory;
+    if (data.subcategoryId !== undefined) {
+      updateData.subcategoryRef = data.subcategoryId
+        ? { connect: { id: data.subcategoryId } }
+        : { disconnect: true };
+    }
     if (data.name !== undefined) updateData.name = data.name;
     if (data.slug !== undefined) updateData.slug = data.slug;
     if (data.sku !== undefined) updateData.sku = data.sku;
@@ -499,6 +531,31 @@ export class ProductRepository implements IProductRepository {
       data: { stock },
     });
     return mapVariant(row);
+  }
+
+  async detachFromStorefronts(
+    productId: string,
+    stores: StoreSlug[],
+    tx: PrismaTransactionClient,
+  ): Promise<void> {
+    if (stores.length === 0) return;
+    const prismaStores = stores.map(toPrismaStore);
+
+    await tx.limitedDeal.updateMany({
+      where: { productId, store: { in: prismaStores }, isActive: true },
+      data: { isActive: false },
+    });
+
+    const sales = await tx.flashSale.findMany({
+      where: { store: { in: prismaStores }, productIds: { has: productId } },
+      select: { id: true, productIds: true },
+    });
+    for (const sale of sales) {
+      await tx.flashSale.update({
+        where: { id: sale.id },
+        data: { productIds: sale.productIds.filter((id) => id !== productId) },
+      });
+    }
   }
 
   async isPurchasableInStore(
