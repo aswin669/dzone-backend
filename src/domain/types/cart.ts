@@ -7,7 +7,8 @@ export interface CartIdentity {
 
 export interface CartItemProductSummary {
   id: string;
-  store: StoreSlug;
+  store: StoreSlug | null;
+  stores: StoreSlug[];
   name: string;
   slug: string;
   image: string;

@@ -16,7 +16,7 @@ function mapCategory(
   const stores = resolveStoresFromRow(row.stores, row.store);
   return {
     id: row.id,
-    store: stores[0],
+    store: stores[0] ?? null,
     stores,
     name: row.name,
     slug: row.slug,

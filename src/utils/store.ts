@@ -28,6 +28,11 @@ export function fromPrismaStore(store: StoreType): StoreSlug {
   return PRISMA_TO_SLUG[store];
 }
 
+/**
+ * Resolves the storefronts a product/category is assigned to.
+ * Never invents a storefront: a row with no `stores` and no legacy `store`
+ * is assigned to none and must not appear on (or be sold from) any storefront.
+ */
 export function resolveStoresFromRow(
   stores: StoreType[],
   legacyStore: StoreType | null,
@@ -35,7 +40,15 @@ export function resolveStoresFromRow(
   if (stores.length > 0) {
     return stores.map(fromPrismaStore);
   }
-  return legacyStore ? [fromPrismaStore(legacyStore)] : ['dream-moto'];
+  return legacyStore ? [fromPrismaStore(legacyStore)] : [];
+}
+
+/** First assigned storefront, or null when the row is assigned to none. */
+export function primaryStoreFromRow(
+  stores: StoreType[],
+  legacyStore: StoreType | null,
+): StoreSlug | null {
+  return resolveStoresFromRow(stores, legacyStore)[0] ?? null;
 }
 
 export function computeDiscountPercent(

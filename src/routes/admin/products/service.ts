@@ -4,6 +4,7 @@ import type {
   LowStockItem,
 } from '../../../domain/repositories/IProductRepository';
 import type {
+  AdminActor,
   AdminProductListInput,
   CreateProductInput,
   IAdminProductService,
@@ -11,6 +12,7 @@ import type {
   UpdateProductInput,
   UpdateProductStatusInput,
 } from '../../../domain/services/IAdminProductService';
+import type { IInventoryService } from '../../../domain/services/IInventoryService';
 import type {
   PaginatedResult,
   ProductEntity,
@@ -41,6 +43,7 @@ export class AdminProductService implements IAdminProductService {
   constructor(
     private readonly productRepo: IProductRepository,
     private readonly categoryRepo: ICategoryRepository,
+    private readonly inventoryService: IInventoryService,
   ) {}
 
   async list(
@@ -70,7 +73,10 @@ export class AdminProductService implements IAdminProductService {
     return product;
   }
 
-  async create(input: CreateProductInput): Promise<ProductEntity> {
+  async create(
+    input: CreateProductInput,
+    actor?: AdminActor,
+  ): Promise<ProductEntity> {
     const stores = resolveStores(input.stores, input.store);
     if (!stores || stores.length === 0) {
       throw new BadRequestError('At least one storefront must be selected');
@@ -110,7 +116,7 @@ export class AdminProductService implements IAdminProductService {
 
     const { store: _legacyStore, stores: _stores, ...rest } = input;
     return runTransaction(async (tx) => {
-      return this.productRepo.create(
+      const created = await this.productRepo.create(
         {
           ...rest,
           stores,
@@ -120,12 +126,37 @@ export class AdminProductService implements IAdminProductService {
         },
         tx,
       );
+
+      // Opening balance in the ledger, per variant where variants exist.
+      const ctx = {
+        reason: 'ADMIN_ADJUST' as const,
+        adminUserId: actor?.adminUserId ?? null,
+        note: 'Initial stock',
+      };
+      const createdVariants = created.variants ?? [];
+      if (createdVariants.length > 0) {
+        for (const v of createdVariants) {
+          await this.inventoryService.recordExternalChange(
+            { productId: created.id, variantId: v.id, before: 0, after: v.stock },
+            ctx,
+            tx,
+          );
+        }
+      } else {
+        await this.inventoryService.recordExternalChange(
+          { productId: created.id, variantId: null, before: 0, after: created.stock },
+          ctx,
+          tx,
+        );
+      }
+      return created;
     });
   }
 
   async update(
     id: string,
     input: UpdateProductInput,
+    actor?: AdminActor,
   ): Promise<ProductEntity> {
     const existing = await this.productRepo.findById(id);
     if (!existing) {
@@ -192,7 +223,7 @@ export class AdminProductService implements IAdminProductService {
         stores: _stores,
         ...productFields
       } = input;
-      return this.productRepo.update(
+      const updated = await this.productRepo.update(
         id,
         {
           ...productFields,
@@ -204,6 +235,24 @@ export class AdminProductService implements IAdminProductService {
         },
         tx,
       );
+
+      // Variants are replaced wholesale on edit, so record the change at
+      // product level (total stock) rather than per variant.
+      await this.inventoryService.recordExternalChange(
+        {
+          productId: id,
+          variantId: null,
+          before: existing.stock,
+          after: updated.stock,
+        },
+        {
+          reason: 'ADMIN_ADJUST',
+          adminUserId: actor?.adminUserId ?? null,
+          note: 'Product edited',
+        },
+        tx,
+      );
+      return updated;
     });
   }
 
@@ -228,6 +277,7 @@ export class AdminProductService implements IAdminProductService {
   async updateStock(
     id: string,
     input: QuickStockUpdateInput,
+    actor?: AdminActor,
   ): Promise<ProductEntity> {
     return runTransaction(async (tx) => {
       const existing = await this.productRepo.findById(id, tx);
@@ -235,6 +285,7 @@ export class AdminProductService implements IAdminProductService {
         throw new NotFoundError('Product not found');
       }
 
+      const hasVariants = (existing.variants ?? []).length > 0;
       if (input.variantId) {
         const ownsVariant = existing.variants?.some(
           (v) => v.id === input.variantId,
@@ -242,17 +293,31 @@ export class AdminProductService implements IAdminProductService {
         if (!ownsVariant) {
           throw new NotFoundError('Variant not found for this product');
         }
-
-        await this.productRepo.updateVariantStock(
-          input.variantId,
-          input.stock,
-          tx,
+      } else if (hasVariants) {
+        // Product.stock is derived from variants; setting it directly would
+        // break the invariant and be overwritten on the next variant change.
+        throw new BadRequestError(
+          'This product has variants; update stock on a specific variant',
         );
-        const { totalStock } = await this.productRepo.sumVariantStock(id, tx);
-        return this.productRepo.update(id, { stock: totalStock }, tx);
       }
 
-      return this.productRepo.update(id, { stock: input.stock }, tx);
+      await this.inventoryService.setStock(
+        {
+          productId: id,
+          variantId: input.variantId ?? null,
+          stock: input.stock,
+        },
+        {
+          reason: 'ADMIN_ADJUST',
+          adminUserId: actor?.adminUserId ?? null,
+          note: 'Quick stock update',
+        },
+        tx,
+      );
+
+      const refreshed = await this.productRepo.findById(id, tx);
+      if (!refreshed) throw new NotFoundError('Product not found');
+      return refreshed;
     });
   }
 

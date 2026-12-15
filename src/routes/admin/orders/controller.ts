@@ -95,7 +95,8 @@ const adminOrdersController: FastifyPluginAsync = async (fastify) => {
       schema: {
         tags: ['Admin Orders'],
         security: [{ bearerAuth: [] }],
-        summary: 'Update orderStatus and/or paymentStatus',
+        summary:
+          'Update orderStatus and/or paymentStatus. CANCELLED restocks inventory (optional cancelReason); cancelled orders cannot be reopened.',
       },
     },
     async (request, reply) => {
@@ -112,6 +113,7 @@ const adminOrdersController: FastifyPluginAsync = async (fastify) => {
       const updated = await fastify.di.orderService.updateOrderStatus(
         params.data.id,
         body.data,
+        { adminUserId: request.admin?.id ?? null },
       );
       return reply.status(200).send({ status: 'success', data: updated });
     },

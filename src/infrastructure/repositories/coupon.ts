@@ -3,11 +3,13 @@ import { Coupon, CouponType as PrismaCouponType, Prisma } from '@prisma/client';
 import type {
   CouponFilter,
   CreateCouponData,
+  CreateCouponRedemptionData,
   ICouponRepository,
   UpdateCouponData,
 } from '../../domain/repositories/ICouponRepository';
 import type { CouponEntity, CouponType } from '../../domain/types/marketing';
 import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
 function mapCoupon(row: Coupon): CouponEntity {
@@ -49,11 +51,44 @@ export class CouponRepository implements ICouponRepository {
     return row ? mapCoupon(row) : null;
   }
 
-  async findByCode(code: string): Promise<CouponEntity | null> {
-    const row = await prisma.coupon.findUnique({
+  async findByCode(
+    code: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<CouponEntity | null> {
+    const client = tx ?? prisma;
+    const row = await client.coupon.findUnique({
       where: { code: code.trim().toUpperCase() },
     });
     return row ? mapCoupon(row) : null;
+  }
+
+  async consumeUsage(id: string, tx: PrismaTransactionClient): Promise<boolean> {
+    // Single conditional UPDATE: two concurrent checkouts cannot both take the
+    // last use, because the second one re-evaluates the WHERE after the first
+    // commits and matches zero rows.
+    const count = await tx.$executeRaw`
+      UPDATE "coupons"
+      SET "usedCount" = "usedCount" + 1, "updatedAt" = NOW()
+      WHERE "id" = ${id}
+        AND "isActive" = true
+        AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")`;
+    return count > 0;
+  }
+
+  async createRedemption(
+    data: CreateCouponRedemptionData,
+    tx: PrismaTransactionClient,
+  ): Promise<void> {
+    await tx.couponRedemption.create({
+      data: {
+        couponId: data.couponId,
+        orderId: data.orderId,
+        checkoutId: data.checkoutId,
+        userId: data.userId,
+        email: data.email,
+        discount: data.discount,
+      },
+    });
   }
 
   async create(data: CreateCouponData): Promise<CouponEntity> {

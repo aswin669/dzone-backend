@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { requireAdmin, requirePermission } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import { lowStockQuerySchema } from '../products/dto';
+import { inventoryMovementsQuerySchema } from './dto';
 
 const adminInventoryController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
@@ -35,6 +36,36 @@ const adminInventoryController: FastifyPluginAsync = async (fastify) => {
       meta: { threshold, count: items.length },
     });
   });
+
+  fastify.get(
+    '/movements',
+    {
+      schema: {
+        tags: ['Admin Inventory'],
+        security: [{ bearerAuth: [] }],
+        summary:
+          'Stock ledger: every change to shared stock (orders, cancellations, admin adjustments), newest first',
+      },
+    },
+    async (request, reply) => {
+      const parsed = inventoryMovementsQuerySchema.safeParse(request.query);
+      if (!parsed.success) {
+        throw new BadRequestError(
+          'Invalid query parameters',
+          parsed.error.flatten(),
+        );
+      }
+
+      const result = await fastify.di.inventoryService.listMovements(
+        parsed.data,
+      );
+      return reply.status(200).send({
+        status: 'success',
+        data: result.items,
+        meta: result.meta,
+      });
+    },
+  );
 };
 
 export default adminInventoryController;

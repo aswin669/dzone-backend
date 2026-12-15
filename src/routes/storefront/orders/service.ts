@@ -2,38 +2,113 @@ import crypto from 'crypto';
 
 import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
 import type { ICartRepository } from '../../../domain/repositories/ICartRepository';
-import type {
-  CreateOrderItemData,
-  IOrderRepository,
-} from '../../../domain/repositories/IOrderRepository';
+import type { ICouponRepository } from '../../../domain/repositories/ICouponRepository';
+import type { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
 import type { IProductRepository } from '../../../domain/repositories/IProductRepository';
+import type { IStoreSettingsRepository } from '../../../domain/repositories/IStoreSettingsRepository';
+import type { IInventoryService } from '../../../domain/services/IInventoryService';
 import type {
   AdminOrderListInput,
   IOrderService,
+  OrderActor,
   PlaceOrderInput,
   UpdateOrderStatusInput,
 } from '../../../domain/services/IOrderService';
-import type { PaginatedResult, StoreSlug } from '../../../domain/types/catalog';
+import type {
+  PaginatedResult,
+  ProductEntity,
+  StoreSlug,
+} from '../../../domain/types/catalog';
+import type { CouponEntity } from '../../../domain/types/marketing';
 import type {
   AdminOrderDetail,
   CheckoutResult,
   OrderEntity,
+  OrderEventActor,
   OrderTrackingInfo,
+  PaymentStatus,
 } from '../../../domain/types/order';
 import {
+  allocateDiscount,
+  assertCouponMinOrder,
+  assertCouponUsable,
+  computeCouponDiscount,
+  couponAppliesToStore,
+} from '../../../utils/coupon';
+import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from '../../../utils/errors';
-import { runTransaction } from '../../../utils/transaction';
+import {
+  type PrismaTransactionClient,
+  runTransaction,
+} from '../../../utils/transaction';
+
+const STORE_LABELS: Record<StoreSlug, string> = {
+  'd-zone': 'D-Zone',
+  'dream-moto': 'Dream Moto',
+  'dream-decore': 'Decore Dreams',
+};
+
+const ORDER_PREFIX: Record<StoreSlug, string> = {
+  'd-zone': 'DZ',
+  'dream-moto': 'DM',
+  'dream-decore': 'DD',
+};
+
+/** Used only when a storefront has no StoreSettings row yet. Matches the seed. */
+const DEFAULT_SHIPPING: Record<
+  StoreSlug,
+  { freeShippingThreshold: number; standardShippingFee: number }
+> = {
+  'd-zone': { freeShippingThreshold: 999, standardShippingFee: 99 },
+  'dream-moto': { freeShippingThreshold: 999, standardShippingFee: 99 },
+  'dream-decore': { freeShippingThreshold: 2499, standardShippingFee: 199 },
+};
+
+const CUSTOMER_CANCELLABLE = ['PENDING', 'CONFIRMED', 'PROCESSING'];
+
+interface ResolvedLine {
+  product: ProductEntity;
+  variantId: string | null;
+  size: string | null;
+  color: string | null;
+  unitPrice: number;
+  qty: number;
+}
+
+export interface OrderServiceDeps {
+  orderRepo: IOrderRepository;
+  productRepo: IProductRepository;
+  couponRepo: ICouponRepository;
+  storeSettingsRepo: IStoreSettingsRepository;
+  inventoryService: IInventoryService;
+  cartRepo?: ICartRepository;
+  auditRepo?: IAuditAndOperationsRepository;
+}
+
+const round2 = (n: number) => Number(n.toFixed(2));
 
 export class OrderService implements IOrderService {
-  constructor(
-    private readonly orderRepo: IOrderRepository,
-    private readonly productRepo: IProductRepository,
-    private readonly cartRepo?: ICartRepository,
-    private readonly auditRepo?: IAuditAndOperationsRepository,
-  ) {}
+  private readonly orderRepo: IOrderRepository;
+  private readonly productRepo: IProductRepository;
+  private readonly couponRepo: ICouponRepository;
+  private readonly storeSettingsRepo: IStoreSettingsRepository;
+  private readonly inventoryService: IInventoryService;
+  private readonly cartRepo?: ICartRepository;
+  private readonly auditRepo?: IAuditAndOperationsRepository;
+
+  constructor(deps: OrderServiceDeps) {
+    this.orderRepo = deps.orderRepo;
+    this.productRepo = deps.productRepo;
+    this.couponRepo = deps.couponRepo;
+    this.storeSettingsRepo = deps.storeSettingsRepo;
+    this.inventoryService = deps.inventoryService;
+    this.cartRepo = deps.cartRepo;
+    this.auditRepo = deps.auditRepo;
+  }
 
   async placeOrder(
     userId: string | null,
@@ -45,7 +120,8 @@ export class OrderService implements IOrderService {
     }
 
     const createdOrders = await runTransaction(async (tx) => {
-      const groupedByStore = new Map<StoreSlug, CreateOrderItemData[]>();
+      // 1. Resolve every line: product, variant, price and originating store.
+      const groupedByStore = new Map<StoreSlug, ResolvedLine[]>();
 
       for (const item of input.items) {
         const product = await this.productRepo.findById(item.productId, tx);
@@ -53,106 +129,140 @@ export class OrderService implements IOrderService {
           throw new BadRequestError(`Product unavailable: ${item.productId}`);
         }
 
-        const qty = item.qty;
+        const store = await this.resolveOriginStore(
+          product,
+          item.originStore ?? input.originStore,
+          tx,
+        );
+
         let unitPrice = product.price;
+        let variantId: string | null = null;
+        let size = item.size ?? null;
+        let color = item.color ?? null;
         const variants = product.variants ?? [];
-        let matchedSize = item.size ?? null;
-        let matchedColor = item.color ?? null;
 
         if (variants.length > 0) {
           const variant = variants.find(
             (v) =>
-              (matchedSize === null || v.size === matchedSize) &&
-              (matchedColor === null || v.color === matchedColor),
+              (size === null || v.size === size) &&
+              (color === null || v.color === color),
           );
           if (!variant) {
             throw new BadRequestError(
               `Requested variant not found for ${product.name}`,
             );
           }
-
-          const decrementedVariant =
-            await this.productRepo.decrementVariantStock(variant.id, qty, tx);
-          if (!decrementedVariant) {
-            throw new BadRequestError(
-              `Insufficient stock for ${product.name}`,
-            );
-          }
-
-          if (variant.price !== null) {
-            unitPrice = variant.price;
-          }
-          matchedSize = variant.size;
-          matchedColor = variant.color;
+          variantId = variant.id;
+          if (variant.price !== null) unitPrice = variant.price;
+          size = variant.size;
+          color = variant.color;
         }
 
-        const decrementedProduct = await this.productRepo.decrementProductStock(
-          product.id,
-          qty,
-          tx,
-        );
-        if (!decrementedProduct) {
-          throw new BadRequestError(`Insufficient stock for ${product.name}`);
-        }
-
-        const itemStore: StoreSlug =
-          item.originStore && product.stores.includes(item.originStore)
-            ? item.originStore
-            : input.originStore && product.stores.includes(input.originStore)
-              ? input.originStore
-              : product.stores[0];
-
-        const storeItems = groupedByStore.get(itemStore) ?? [];
-        storeItems.push({
-          productId: product.id,
-          name: product.name,
-          size: matchedSize,
-          color: matchedColor,
-          price: unitPrice,
-          qty,
-          image: product.image,
-        });
-        groupedByStore.set(itemStore, storeItems);
+        const lines = groupedByStore.get(store) ?? [];
+        lines.push({ product, variantId, size, color, unitPrice, qty: item.qty });
+        groupedByStore.set(store, lines);
       }
 
+      const groups = Array.from(groupedByStore.entries()).map(
+        ([store, lines]) => ({
+          store,
+          lines,
+          subtotal: round2(
+            lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0),
+          ),
+          discount: 0,
+        }),
+      );
+
+      // 2. Coupon: validated and applied server-side, usage claimed atomically.
+      const coupon = await this.applyCoupon(input.couponCode, groups, tx);
+
+      // 3. Create one order per storefront, then take stock for its lines.
       const checkoutId = `CHK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       const orders: OrderEntity[] = [];
 
-      for (const [store, storeItems] of groupedByStore.entries()) {
-        const subtotal = Number(
-          storeItems.reduce((sum, i) => sum + i.price * i.qty, 0).toFixed(2),
+      for (const group of groups) {
+        const couponApplied =
+          coupon !== null && couponAppliesToStore(coupon, group.store);
+        // Free-shipping threshold is evaluated on the pre-discount subtotal.
+        const shippingFee = await this.computeShippingFee(
+          group.store,
+          group.subtotal,
         );
-        const freeThreshold = store === 'dream-decore' ? 2499 : 999;
-        const baseFee = store === 'dream-decore' ? 199 : 99;
-        const shippingFee = subtotal >= freeThreshold ? 0 : baseFee;
-        const total = Number((subtotal + shippingFee).toFixed(2));
-        const prefix =
-          store === 'dream-decore' ? 'DD' : store === 'd-zone' ? 'DZ' : 'DM';
-        const suffix = crypto.randomInt(10000, 99999);
-        const orderNumber = `${prefix}-${suffix}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+        const total = round2(group.subtotal - group.discount + shippingFee);
+        const orderNumber = `${ORDER_PREFIX[group.store]}-${crypto.randomInt(10000, 99999)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
 
         const order = await this.orderRepo.create(
           {
             checkoutId,
             orderNumber,
-            store,
+            store: group.store,
             userId,
             customerName: input.customerName,
             customerEmail: input.customerEmail,
             customerPhone: input.customerPhone,
             shippingAddress: input.shippingAddress,
-            subtotal,
-            discount: 0,
-            couponCode: input.couponCode ?? null,
+            subtotal: group.subtotal,
+            discount: group.discount,
+            couponCode: couponApplied ? coupon.code : null,
+            couponId: couponApplied ? coupon.id : null,
             shippingFee,
             total,
             paymentMethod: input.paymentMethod,
-            paymentStatus: input.paymentMethod === 'COD' ? 'PENDING' : 'PAID',
+            // ONLINE stays PENDING until a gateway confirms payment.
+            paymentStatus: 'PENDING',
             orderStatus: 'CONFIRMED',
-            items: storeItems,
+            items: group.lines.map((l) => ({
+              productId: l.product.id,
+              name: l.product.name,
+              size: l.size,
+              color: l.color,
+              price: l.unitPrice,
+              qty: l.qty,
+              image: l.product.image,
+            })),
           },
           tx,
         );
+
+        for (const line of group.lines) {
+          await this.inventoryService.deduct(
+            {
+              productId: line.product.id,
+              variantId: line.variantId,
+              qty: line.qty,
+              productName: line.product.name,
+            },
+            { reason: 'ORDER', store: group.store, orderId: order.id },
+            tx,
+          );
+        }
+
+        await this.orderRepo.addStatusEvent(
+          {
+            orderId: order.id,
+            fromStatus: null,
+            toStatus: 'CONFIRMED',
+            actor: 'CUSTOMER',
+            note: 'Order placed',
+          },
+          tx,
+        );
+
+        if (couponApplied) {
+          await this.couponRepo.createRedemption(
+            {
+              couponId: coupon.id,
+              orderId: order.id,
+              checkoutId,
+              userId,
+              email: input.customerEmail,
+              discount: group.discount,
+            },
+            tx,
+          );
+        }
+
         orders.push(order);
       }
 
@@ -169,8 +279,8 @@ export class OrderService implements IOrderService {
       return orders;
     });
 
-    const grandTotal = Number(
-      createdOrders.reduce((sum, o) => sum + o.total, 0).toFixed(2),
+    const grandTotal = round2(
+      createdOrders.reduce((sum, o) => sum + o.total, 0),
     );
 
     if (this.auditRepo) {
@@ -230,45 +340,23 @@ export class OrderService implements IOrderService {
       throw new NotFoundError('Order not found');
     }
 
-    if (!['PENDING', 'CONFIRMED', 'PROCESSING'].includes(order.orderStatus)) {
+    if (!CUSTOMER_CANCELLABLE.includes(order.orderStatus)) {
       throw new BadRequestError(
         `Cannot cancel order in ${order.orderStatus} status`,
       );
     }
 
-    return runTransaction(async (tx) => {
-      for (const item of order.items) {
-        const product = await this.productRepo.findById(item.productId, tx);
-        if (!product) continue;
-
-        const variants = product.variants ?? [];
-        if (variants.length > 0) {
-          const variant = variants.find(
-            (v) => v.size === item.size && v.color === item.color,
-          );
-          if (variant) {
-            await this.productRepo.incrementVariantStock(
-              variant.id,
-              item.qty,
-              tx,
-            );
-          }
-        }
-
-        await this.productRepo.incrementProductStock(product.id, item.qty, tx);
-      }
-
-      return this.orderRepo.cancelOrder(
-        order.id,
+    return runTransaction((tx) =>
+      this.cancelWithRestock(
+        order,
         {
-          paymentStatus:
-            order.paymentStatus === 'PAID' ? 'REFUNDED' : order.paymentStatus,
-          cancelReason: reason?.trim() || 'Cancelled by customer',
-          cancelledAt: new Date(),
+          reason: reason?.trim() || 'Cancelled by customer',
+          actor: 'CUSTOMER',
+          adminUserId: null,
         },
         tx,
-      );
-    });
+      ),
+    );
   }
 
   async listAdminOrders(
@@ -295,11 +383,242 @@ export class OrderService implements IOrderService {
   async updateOrderStatus(
     id: string,
     input: UpdateOrderStatusInput,
+    actor: OrderActor,
   ): Promise<OrderEntity> {
     const existing = await this.orderRepo.findById(id);
     if (!existing) {
       throw new NotFoundError('Order not found');
     }
-    return this.orderRepo.updateStatus(id, input);
+
+    const { cancelReason, ...tracking } = input;
+    const nextStatus = tracking.orderStatus;
+
+    if (
+      existing.orderStatus === 'CANCELLED' &&
+      nextStatus !== undefined &&
+      nextStatus !== 'CANCELLED'
+    ) {
+      // Reopening would resell goods whose stock was already returned.
+      throw new BadRequestError('Cancelled orders cannot be reopened');
+    }
+
+    if (nextStatus === 'CANCELLED' && existing.orderStatus !== 'CANCELLED') {
+      if (existing.orderStatus === 'DELIVERED') {
+        throw new BadRequestError(
+          'Delivered orders cannot be cancelled; process a return/refund instead',
+        );
+      }
+
+      return runTransaction(async (tx) => {
+        const cancelled = await this.cancelWithRestock(
+          existing,
+          {
+            reason: cancelReason?.trim() || 'Cancelled by admin',
+            actor: 'ADMIN',
+            adminUserId: actor.adminUserId,
+            paymentStatus: tracking.paymentStatus,
+          },
+          tx,
+        );
+
+        const { orderStatus: _s, paymentStatus: _p, ...rest } = tracking;
+        const hasOtherFields = Object.values(rest).some((v) => v !== undefined);
+        return hasOtherFields
+          ? this.orderRepo.updateStatus(id, rest, tx)
+          : cancelled;
+      });
+    }
+
+    return runTransaction(async (tx) => {
+      const updated = await this.orderRepo.updateStatus(id, tracking, tx);
+      if (nextStatus !== undefined && nextStatus !== existing.orderStatus) {
+        await this.orderRepo.addStatusEvent(
+          {
+            orderId: id,
+            fromStatus: existing.orderStatus,
+            toStatus: nextStatus,
+            actor: 'ADMIN',
+            adminUserId: actor.adminUserId,
+          },
+          tx,
+        );
+      }
+      return updated;
+    });
+  }
+
+  /**
+   * Decides which storefront an order line belongs to. When the client names a
+   * storefront, the product must actually be sold there; there is no silent
+   * fallback to another brand. Legacy clients that send no origin get the
+   * first storefront where the product is sellable.
+   */
+  private async resolveOriginStore(
+    product: ProductEntity,
+    requested: StoreSlug | undefined,
+    tx: PrismaTransactionClient,
+  ): Promise<StoreSlug> {
+    if (requested) {
+      const ok = await this.productRepo.isPurchasableInStore(
+        product.id,
+        requested,
+        tx,
+      );
+      if (!ok) {
+        throw new BadRequestError(
+          `${product.name} is not available on ${STORE_LABELS[requested]}`,
+        );
+      }
+      return requested;
+    }
+
+    for (const store of product.stores) {
+      if (await this.productRepo.isPurchasableInStore(product.id, store, tx)) {
+        return store;
+      }
+    }
+    throw new BadRequestError(
+      `${product.name} is not available on any storefront`,
+    );
+  }
+
+  /**
+   * Validates the coupon against the storefronts it applies to, writes each
+   * group's share of the discount into `groups`, and claims one use.
+   */
+  private async applyCoupon(
+    rawCode: string | null | undefined,
+    groups: Array<{ store: StoreSlug; subtotal: number; discount: number }>,
+    tx: PrismaTransactionClient,
+  ): Promise<CouponEntity | null> {
+    const code = rawCode?.trim();
+    if (!code) return null;
+
+    const coupon = await this.couponRepo.findByCode(code, tx);
+    assertCouponUsable(coupon);
+
+    const eligible = groups.filter((g) =>
+      couponAppliesToStore(coupon, g.store),
+    );
+    if (eligible.length === 0) {
+      throw new BadRequestError('Coupon is not valid for this store');
+    }
+
+    const eligibleSubtotal = round2(
+      eligible.reduce((sum, g) => sum + g.subtotal, 0),
+    );
+    assertCouponMinOrder(coupon, eligibleSubtotal);
+
+    const totalDiscount = computeCouponDiscount(coupon, eligibleSubtotal);
+    const shares = allocateDiscount(
+      totalDiscount,
+      eligible.map((g) => g.subtotal),
+    );
+    eligible.forEach((g, i) => {
+      g.discount = shares[i];
+    });
+
+    if (!(await this.couponRepo.consumeUsage(coupon.id, tx))) {
+      throw new BadRequestError('Coupon usage limit reached');
+    }
+    return coupon;
+  }
+
+  private async computeShippingFee(
+    store: StoreSlug,
+    subtotal: number,
+  ): Promise<number> {
+    const settings = await this.storeSettingsRepo.findByStore(store);
+    const { freeShippingThreshold, standardShippingFee } =
+      settings ?? DEFAULT_SHIPPING[store];
+    return subtotal >= freeShippingThreshold ? 0 : standardShippingFee;
+  }
+
+  /**
+   * Cancels exactly once and returns stock to the shared inventory. Used by
+   * both customer and admin cancellation so neither path can drift.
+   */
+  private async cancelWithRestock(
+    order: OrderEntity,
+    opts: {
+      reason: string;
+      actor: OrderEventActor;
+      adminUserId: string | null;
+      paymentStatus?: PaymentStatus;
+    },
+    tx: PrismaTransactionClient,
+  ): Promise<OrderEntity> {
+    const cancelled = await this.orderRepo.cancelOrder(
+      order.id,
+      {
+        paymentStatus:
+          opts.paymentStatus ??
+          (order.paymentStatus === 'PAID' ? 'REFUNDED' : order.paymentStatus),
+        cancelReason: opts.reason,
+        cancelledAt: new Date(),
+      },
+      tx,
+    );
+    if (!cancelled) {
+      throw new ConflictError('Order is already cancelled');
+    }
+
+    const notRestocked: string[] = [];
+    const ctx = {
+      reason: 'ORDER_CANCEL' as const,
+      store: order.store,
+      orderId: order.id,
+      adminUserId: opts.adminUserId,
+    };
+
+    for (const item of order.items) {
+      const product = await this.productRepo.findById(item.productId, tx);
+      if (!product) {
+        notRestocked.push(item.name);
+        continue;
+      }
+
+      const variants = product.variants ?? [];
+      if (variants.length > 0) {
+        const variant = variants.find(
+          (v) => v.size === item.size && v.color === item.color,
+        );
+        if (!variant) {
+          // The variant was removed after purchase; Product.stock is derived
+          // from variants, so there is nothing safe to put the units back on.
+          notRestocked.push(
+            `${item.name} (${[item.size, item.color].filter(Boolean).join(' / ')})`,
+          );
+          continue;
+        }
+        await this.inventoryService.restock(
+          { productId: product.id, variantId: variant.id, qty: item.qty },
+          ctx,
+          tx,
+        );
+      } else {
+        await this.inventoryService.restock(
+          { productId: product.id, variantId: null, qty: item.qty },
+          ctx,
+          tx,
+        );
+      }
+    }
+
+    await this.orderRepo.addStatusEvent(
+      {
+        orderId: order.id,
+        fromStatus: order.orderStatus,
+        toStatus: 'CANCELLED',
+        actor: opts.actor,
+        adminUserId: opts.adminUserId,
+        note: notRestocked.length
+          ? `${opts.reason}. Not restocked (manual check needed): ${notRestocked.join(', ')}`
+          : opts.reason,
+      },
+      tx,
+    );
+
+    return cancelled;
   }
 }

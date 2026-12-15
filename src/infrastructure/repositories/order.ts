@@ -1,5 +1,6 @@
 import {
   Order,
+  OrderEventActor as PrismaOrderEventActor,
   OrderItem,
   OrderStatus as PrismaOrderStatus,
   PaymentMethod as PrismaPaymentMethod,
@@ -10,6 +11,7 @@ import {
 import type {
   AdminOrderFilter,
   CreateOrderData,
+  CreateOrderStatusEventData,
   IOrderRepository,
   UpdateOrderTrackingData,
 } from '../../domain/repositories/IOrderRepository';
@@ -17,6 +19,7 @@ import type { PaginatedResult, StoreSlug } from '../../domain/types/catalog';
 import type {
   AdminOrderDetail,
   OrderEntity,
+  OrderEventActor,
   OrderItemEntity,
   OrderStatus,
   OrderTrackingInfo,
@@ -97,6 +100,7 @@ export class OrderRepository implements IOrderRepository {
         subtotal: data.subtotal,
         discount: data.discount,
         couponCode: data.couponCode,
+        couponId: data.couponId,
         shippingFee: data.shippingFee,
         total: data.total,
         paymentMethod: data.paymentMethod as PrismaPaymentMethod,
@@ -131,8 +135,29 @@ export class OrderRepository implements IOrderRepository {
     return rows.map(mapOrder);
   }
 
-  async findById(id: string): Promise<OrderEntity | null> {
-    const row = await prisma.order.findUnique({
+  async addStatusEvent(
+    data: CreateOrderStatusEventData,
+    tx?: PrismaTransactionClient,
+  ): Promise<void> {
+    const client = tx ?? prisma;
+    await client.orderStatusEvent.create({
+      data: {
+        orderId: data.orderId,
+        fromStatus: data.fromStatus as PrismaOrderStatus | null,
+        toStatus: data.toStatus as PrismaOrderStatus,
+        actor: data.actor as PrismaOrderEventActor,
+        adminUserId: data.adminUserId ?? null,
+        note: data.note ?? null,
+      },
+    });
+  }
+
+  async findById(
+    id: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<OrderEntity | null> {
+    const client = tx ?? prisma;
+    const row = await client.order.findUnique({
       where: { id },
       include: { items: true },
     });
@@ -207,6 +232,10 @@ export class OrderRepository implements IOrderRepository {
       include: {
         items: true,
         user: { select: { id: true, name: true, email: true, phone: true } },
+        statusHistory: {
+          orderBy: { createdAt: 'asc' },
+          include: { adminUser: { select: { name: true } } },
+        },
       },
     });
     if (!row) return null;
@@ -214,6 +243,16 @@ export class OrderRepository implements IOrderRepository {
     return {
       ...mapOrder(row),
       user: row.user,
+      statusHistory: row.statusHistory.map((e) => ({
+        id: e.id,
+        fromStatus: (e.fromStatus as OrderStatus | null) ?? null,
+        toStatus: e.toStatus as OrderStatus,
+        actor: e.actor as OrderEventActor,
+        adminUserId: e.adminUserId,
+        adminName: e.adminUser?.name ?? null,
+        note: e.note,
+        createdAt: e.createdAt,
+      })),
     };
   }
 
@@ -263,8 +302,10 @@ export class OrderRepository implements IOrderRepository {
   async updateStatus(
     id: string,
     data: UpdateOrderTrackingData,
+    tx?: PrismaTransactionClient,
   ): Promise<OrderEntity> {
-    const row = await prisma.order.update({
+    const client = tx ?? prisma;
+    const row = await client.order.update({
       where: { id },
       data: {
         ...(data.orderStatus !== undefined
@@ -300,15 +341,22 @@ export class OrderRepository implements IOrderRepository {
       cancelledAt: Date;
     },
     tx: PrismaTransactionClient,
-  ): Promise<OrderEntity> {
-    const row = await tx.order.update({
-      where: { id },
+  ): Promise<OrderEntity | null> {
+    // Conditional update takes the row lock; a concurrent second cancel
+    // re-checks the predicate after the first commits and matches nothing.
+    const { count } = await tx.order.updateMany({
+      where: { id, orderStatus: { not: PrismaOrderStatus.CANCELLED } },
       data: {
         orderStatus: PrismaOrderStatus.CANCELLED,
         paymentStatus: data.paymentStatus as PrismaPaymentStatus,
         cancelReason: data.cancelReason,
         cancelledAt: data.cancelledAt,
       },
+    });
+    if (count === 0) return null;
+
+    const row = await tx.order.findUniqueOrThrow({
+      where: { id },
       include: { items: true },
     });
     return mapOrder(row);

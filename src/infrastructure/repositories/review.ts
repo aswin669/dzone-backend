@@ -12,7 +12,7 @@ import type {
 } from '../../domain/repositories/IReviewRepository';
 import type { PaginatedResult, StoreSlug } from '../../domain/types/catalog';
 import type { ReviewEntity, ReviewStatus } from '../../domain/types/review';
-import { resolveStoresFromRow, toPrismaStore } from '../../utils/store';
+import { primaryStoreFromRow, toPrismaStore } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
@@ -44,7 +44,7 @@ function mapReview(row: ReviewWithProduct): ReviewEntity {
             id: row.product.id,
             name: row.product.name,
             ...(row.product.slug !== undefined ? { slug: row.product.slug } : {}),
-            store: resolveStoresFromRow(row.product.stores, row.product.store)[0],
+            store: primaryStoreFromRow(row.product.stores, row.product.store),
             image: row.product.image,
           },
         }

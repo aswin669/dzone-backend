@@ -95,11 +95,23 @@ export interface QuickStockUpdateInput {
   stock: number;
 }
 
+/** The admin performing a change; recorded in the inventory ledger. */
+export interface AdminActor {
+  adminUserId: string | null;
+}
+
 export interface IAdminProductService {
   list(input: AdminProductListInput): Promise<PaginatedResult<ProductEntity>>;
   getById(id: string): Promise<ProductEntity>;
-  create(input: CreateProductInput): Promise<ProductEntity>;
-  update(id: string, input: UpdateProductInput): Promise<ProductEntity>;
+  create(
+    input: CreateProductInput,
+    actor?: AdminActor,
+  ): Promise<ProductEntity>;
+  update(
+    id: string,
+    input: UpdateProductInput,
+    actor?: AdminActor,
+  ): Promise<ProductEntity>;
   updateStatus(
     id: string,
     input: UpdateProductStatusInput,
@@ -107,6 +119,7 @@ export interface IAdminProductService {
   updateStock(
     id: string,
     input: QuickStockUpdateInput,
+    actor?: AdminActor,
   ): Promise<ProductEntity>;
   getLowStock(threshold: number, store?: StoreSlug): Promise<LowStockItem[]>;
   delete(id: string): Promise<void>;

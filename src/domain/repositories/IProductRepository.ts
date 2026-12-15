@@ -108,7 +108,7 @@ export interface UpdateProductData {
 export interface LowStockItem {
   productId: string;
   productName: string;
-  store: StoreSlug;
+  store: StoreSlug | null;
   sku: string;
   productStock: number;
   variantId: string | null;
@@ -159,26 +159,15 @@ export interface IProductRepository {
     stock: number,
     tx?: PrismaTransactionClient,
   ): Promise<ProductVariantEntity>;
-  decrementProductStock(
+  /**
+   * True when the product can be sold on `store`: published, assigned to the
+   * store, and its category is active, visible and assigned to the store too.
+   */
+  isPurchasableInStore(
     productId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
+    store: StoreSlug,
+    tx?: PrismaTransactionClient,
   ): Promise<boolean>;
-  decrementVariantStock(
-    variantId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
-  ): Promise<boolean>;
-  incrementProductStock(
-    productId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
-  ): Promise<void>;
-  incrementVariantStock(
-    variantId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
-  ): Promise<void>;
   sumVariantStock(
     productId: string,
     tx?: PrismaTransactionClient,

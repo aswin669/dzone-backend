@@ -20,7 +20,7 @@ import type {
 import type { PaginatedResult, StoreSlug } from '../../domain/types/catalog';
 import {
   fromPrismaStore,
-  resolveStoresFromRow,
+  primaryStoreFromRow,
   toPrismaStore,
 } from '../../utils/store';
 import { prisma } from '../prisma';
@@ -342,7 +342,7 @@ export class AuditAndOperationsRepository
         id: p.id,
         name: p.name,
         sku: p.sku,
-        store: resolveStoresFromRow(p.stores, p.store)[0],
+        store: primaryStoreFromRow(p.stores, p.store),
         price: Number(p.price),
         image: p.image,
       })),
@@ -356,7 +356,7 @@ export class AuditAndOperationsRepository
         id: c.id,
         name: c.name,
         slug: c.slug,
-        store: resolveStoresFromRow(c.stores, c.store)[0],
+        store: primaryStoreFromRow(c.stores, c.store),
       })),
     };
   }

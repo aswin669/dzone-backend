@@ -46,6 +46,7 @@ export const updateOrderStatusBodySchema = z
     awb: z.string().trim().max(120).nullable().optional(),
     currentStage: z.coerce.number().int().min(1).max(10).optional(),
     trackingStages: z.array(trackingStageSchema).nullable().optional(),
+    cancelReason: z.string().trim().min(1).max(500).optional(),
   })
   .refine(
     (data) =>

@@ -22,7 +22,11 @@ import type {
   ProductVariantEntity,
   StoreSlug,
 } from '../../domain/types/catalog';
-import { resolveStoresFromRow, toPrismaStore } from '../../utils/store';
+import {
+  primaryStoreFromRow,
+  resolveStoresFromRow,
+  toPrismaStore,
+} from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
@@ -47,7 +51,7 @@ function mapProduct(row: ProductWithRelations): ProductEntity {
   const stores = resolveStoresFromRow(row.stores, row.store);
   return {
     id: row.id,
-    store: stores[0],
+    store: stores[0] ?? null,
     stores,
     categoryId: row.categoryId,
     ...(row.category ? { category: row.category } : {}),
@@ -497,50 +501,28 @@ export class ProductRepository implements IProductRepository {
     return mapVariant(row);
   }
 
-  async decrementProductStock(
+  async isPurchasableInStore(
     productId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
+    store: StoreSlug,
+    tx?: PrismaTransactionClient,
   ): Promise<boolean> {
-    const updated = await tx.product.updateMany({
-      where: { id: productId, stock: { gte: qty } },
-      data: { stock: { decrement: qty } },
+    const client = tx ?? prisma;
+    const prismaStore = toPrismaStore(store);
+    // Same visibility rule as findStorefrontMany, so a customer can only buy
+    // what the storefront actually shows.
+    const count = await client.product.count({
+      where: {
+        id: productId,
+        status: PrismaProductStatus.Active,
+        stores: { has: prismaStore },
+        category: {
+          status: 'Active',
+          isVisible: true,
+          stores: { has: prismaStore },
+        },
+      },
     });
-    return updated.count > 0;
-  }
-
-  async decrementVariantStock(
-    variantId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
-  ): Promise<boolean> {
-    const updated = await tx.productVariant.updateMany({
-      where: { id: variantId, stock: { gte: qty } },
-      data: { stock: { decrement: qty } },
-    });
-    return updated.count > 0;
-  }
-
-  async incrementProductStock(
-    productId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
-  ): Promise<void> {
-    await tx.product.update({
-      where: { id: productId },
-      data: { stock: { increment: qty } },
-    });
-  }
-
-  async incrementVariantStock(
-    variantId: string,
-    qty: number,
-    tx: PrismaTransactionClient,
-  ): Promise<void> {
-    await tx.productVariant.update({
-      where: { id: variantId },
-      data: { stock: { increment: qty } },
-    });
+    return count > 0;
   }
 
   async sumVariantStock(
@@ -603,7 +585,7 @@ export class ProductRepository implements IProductRepository {
 
     const items: LowStockItem[] = [];
     for (const p of products) {
-      const resolvedStore = resolveStoresFromRow(p.stores, p.store)[0];
+      const resolvedStore = primaryStoreFromRow(p.stores, p.store);
       if (p.variants.length > 0) {
         for (const v of p.variants) {
           if (v.stock <= threshold) {

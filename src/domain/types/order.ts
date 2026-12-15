@@ -69,6 +69,19 @@ export interface OrderEntity {
   updatedAt: Date;
 }
 
+export type OrderEventActor = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
+
+export interface OrderStatusEventEntity {
+  id: string;
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus;
+  actor: OrderEventActor;
+  adminUserId: string | null;
+  adminName: string | null;
+  note: string | null;
+  createdAt: Date;
+}
+
 export interface AdminOrderDetail extends OrderEntity {
   user: {
     id: string;
@@ -76,6 +89,7 @@ export interface AdminOrderDetail extends OrderEntity {
     email: string;
     phone: string | null;
   } | null;
+  statusHistory: OrderStatusEventEntity[];
 }
 
 export interface OrderTrackingInfo {

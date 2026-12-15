@@ -203,7 +203,9 @@ describe('Storefront Orders & Multi-Store Split Checkout API (E2E)', () => {
       .send({ reason: 'Ordered wrong finish' })
       .expect(200);
     expect(cancelRes.body.data.orderStatus).toBe('CANCELLED');
-    expect(cancelRes.body.data.paymentStatus).toBe('REFUNDED');
+    // ONLINE orders stay PENDING until a gateway confirms payment, so an
+    // unpaid cancelled order has nothing to refund.
+    expect(cancelRes.body.data.paymentStatus).toBe('PENDING');
 
     const restoredDecore = await request(app.server)
       .get(`/api/products/${decoreProduct.id}`)

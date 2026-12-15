@@ -62,7 +62,7 @@ export interface AdminSearchResults {
     id: string;
     name: string;
     sku: string;
-    store: StoreSlug;
+    store: StoreSlug | null;
     price: number;
     image: string;
   }>;
@@ -84,6 +84,6 @@ export interface AdminSearchResults {
     id: string;
     name: string;
     slug: string;
-    store: StoreSlug;
+    store: StoreSlug | null;
   }>;
 }

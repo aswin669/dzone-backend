@@ -228,7 +228,7 @@ export class MarketingRepository implements IMarketingRepository {
           p.id,
           {
             id: p.id,
-            store: stores[0],
+            store: stores[0] ?? null,
             stores,
             categoryId: p.categoryId,
             subcategory: p.subcategory,

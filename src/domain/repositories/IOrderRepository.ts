@@ -3,6 +3,7 @@ import type { PaginatedResult, StoreSlug } from '../types/catalog';
 import type {
   AdminOrderDetail,
   OrderEntity,
+  OrderEventActor,
   OrderStatus,
   OrderTrackingInfo,
   PaymentMethod,
@@ -33,6 +34,7 @@ export interface CreateOrderData {
   subtotal: number;
   discount: number;
   couponCode: string | null;
+  couponId: string | null;
   shippingFee: number;
   total: number;
   paymentMethod: PaymentMethod;
@@ -59,13 +61,29 @@ export interface UpdateOrderTrackingData {
   trackingStages?: TrackingStage[] | null;
 }
 
+export interface CreateOrderStatusEventData {
+  orderId: string;
+  fromStatus: OrderStatus | null;
+  toStatus: OrderStatus;
+  actor: OrderEventActor;
+  adminUserId?: string | null;
+  note?: string | null;
+}
+
 export interface IOrderRepository {
   create(
     data: CreateOrderData,
     tx?: PrismaTransactionClient,
   ): Promise<OrderEntity>;
+  addStatusEvent(
+    data: CreateOrderStatusEventData,
+    tx?: PrismaTransactionClient,
+  ): Promise<void>;
   findByUser(userId: string, store?: StoreSlug): Promise<OrderEntity[]>;
-  findById(id: string): Promise<OrderEntity | null>;
+  findById(
+    id: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<OrderEntity | null>;
   findByIdAndUser(id: string, userId: string): Promise<OrderEntity | null>;
   findByOrderNumber(orderNumber: string): Promise<OrderTrackingInfo | null>;
   findAdminDetailById(id: string): Promise<AdminOrderDetail | null>;
@@ -73,7 +91,12 @@ export interface IOrderRepository {
   updateStatus(
     id: string,
     data: UpdateOrderTrackingData,
+    tx?: PrismaTransactionClient,
   ): Promise<OrderEntity>;
+  /**
+   * Marks the order CANCELLED only if it is not already cancelled. Returns null
+   * when another request cancelled it first, so the caller must not restock.
+   */
   cancelOrder(
     id: string,
     data: {
@@ -82,5 +105,5 @@ export interface IOrderRepository {
       cancelledAt: Date;
     },
     tx: PrismaTransactionClient,
-  ): Promise<OrderEntity>;
+  ): Promise<OrderEntity | null>;
 }

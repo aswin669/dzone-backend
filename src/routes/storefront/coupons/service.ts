@@ -13,6 +13,12 @@ import type {
   CouponValidationResult,
 } from '../../../domain/types/marketing';
 import {
+  assertCouponMinOrder,
+  assertCouponUsable,
+  computeCouponDiscount,
+  couponAppliesToStore,
+} from '../../../utils/coupon';
+import {
   BadRequestError,
   ConflictError,
   NotFoundError,
@@ -25,37 +31,14 @@ export class CouponService implements ICouponService {
     input: ValidateCouponInput,
   ): Promise<CouponValidationResult> {
     const coupon = await this.couponRepo.findByCode(input.code);
-    if (!coupon || !coupon.isActive) {
-      throw new NotFoundError('Invalid or inactive coupon code');
-    }
+    assertCouponUsable(coupon);
 
-    if (coupon.store && input.store && coupon.store !== input.store) {
+    if (input.store && !couponAppliesToStore(coupon, input.store)) {
       throw new BadRequestError('Coupon is not valid for this store');
     }
 
-    if (coupon.expiryDate < new Date()) {
-      throw new BadRequestError('Coupon has expired');
-    }
-
-    if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
-      throw new BadRequestError('Coupon usage limit reached');
-    }
-
-    if (input.subtotal < coupon.minOrder) {
-      throw new BadRequestError(
-        `Minimum order of ₹${coupon.minOrder} required for this coupon`,
-      );
-    }
-
-    let discount =
-      coupon.type === 'PERCENTAGE'
-        ? Math.round((input.subtotal * coupon.value) / 100)
-        : coupon.value;
-
-    if (coupon.maxDiscount !== null) {
-      discount = Math.min(discount, coupon.maxDiscount);
-    }
-    discount = Math.min(discount, input.subtotal);
+    assertCouponMinOrder(coupon, input.subtotal);
+    const discount = computeCouponDiscount(coupon, input.subtotal);
 
     return {
       valid: true,

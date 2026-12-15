@@ -32,6 +32,10 @@ export class AnalyticsRepository implements IAnalyticsRepository {
   ): Promise<AnalyticsOverview> {
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const storeFilter = store ? { store: toPrismaStore(store) } : {};
+    // Products are multi-store: match on the stores[] array, not legacy `store`.
+    const productStoreFilter = store
+      ? { stores: { has: toPrismaStore(store) } }
+      : {};
 
     const orderWhere: Prisma.OrderWhereInput = {
       ...storeFilter,
@@ -55,7 +59,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       prisma.user.count({ where: { role: UserRole.USER } }),
       prisma.product.count({
         where: {
-          ...storeFilter,
+          ...productStoreFilter,
           stock: { lte: 5 },
         },
       }),
@@ -95,6 +99,10 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     const since = new Date(now - days * 24 * 60 * 60 * 1000);
     const prevSince = new Date(now - days * 2 * 24 * 60 * 60 * 1000);
     const storeFilter = store ? { store: toPrismaStore(store) } : {};
+    // Products are multi-store: match on the stores[] array, not legacy `store`.
+    const productStoreFilter = store
+      ? { stores: { has: toPrismaStore(store) } }
+      : {};
 
     const [
       currentOrders,
@@ -118,7 +126,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       }),
       prisma.user.count({ where: { role: UserRole.USER } }),
       prisma.product.count({
-        where: { ...storeFilter, stock: { lte: 5 } },
+        where: { ...productStoreFilter, stock: { lte: 5 } },
       }),
       prisma.orderItem.findMany({
         where: {

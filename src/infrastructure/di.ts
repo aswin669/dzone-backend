@@ -8,6 +8,8 @@ import type { IAdminRbacRepository } from '../domain/repositories/IAdminRbacRepo
 import type { IAnalyticsRepository } from '../domain/repositories/IAnalyticsRepository';
 import type { IAuditAndOperationsRepository } from '../domain/repositories/IAuditRepository';
 import type { ICartRepository } from '../domain/repositories/ICartRepository';
+import type { IInventoryRepository } from '../domain/repositories/IInventoryRepository';
+import type { IInventoryService } from '../domain/services/IInventoryService';
 import type { ICategoryRepository } from '../domain/repositories/ICategoryRepository';
 import type { IContactRepository } from '../domain/repositories/IContactRepository';
 import type { ICouponRepository } from '../domain/repositories/ICouponRepository';
@@ -50,6 +52,7 @@ import { StoreSettingsService } from '../routes/admin/settings/service';
 import { AccountService } from '../routes/storefront/account/service';
 import { CustomerAuthService } from '../routes/storefront/auth/service';
 import { StorefrontCategoryService } from '../routes/storefront/categories/service';
+import { InventoryService } from '../routes/admin/inventory/service';
 import { CartService } from '../routes/storefront/cart/service';
 import { ContactService } from '../routes/storefront/contact/service';
 import { CouponService } from '../routes/storefront/coupons/service';
@@ -66,6 +69,7 @@ import { AdminCustomerRepository } from './repositories/adminCustomer';
 import { AdminRbacRepository } from './repositories/adminRbac';
 import { AnalyticsRepository } from './repositories/analytics';
 import { CartRepository } from './repositories/cart';
+import { InventoryRepository } from './repositories/inventory';
 import { CategoryRepository } from './repositories/category';
 import { ContactRepository } from './repositories/contact';
 import { CouponRepository } from './repositories/coupon';
@@ -118,6 +122,8 @@ export interface DiContainer {
   analyticsService: IAnalyticsService;
   contactService: IContactService;
   cartService: ICartService;
+  inventoryRepo: IInventoryRepository;
+  inventoryService: IInventoryService;
 }
 
 declare module 'fastify' {
@@ -145,6 +151,7 @@ export function registerDi(fastify: FastifyInstance): void {
   const auditRepo = new AuditAndOperationsRepository();
   const contactRepo = new ContactRepository();
   const cartRepo = new CartRepository();
+  const inventoryRepo = new InventoryRepository();
 
   const useCloudinary =
     process.env.NODE_ENV !== 'test' &&
@@ -198,18 +205,23 @@ export function registerDi(fastify: FastifyInstance): void {
   const accountService = new AccountService(userRepo, addressRepo);
   const adminCategoryService = new AdminCategoryService(categoryRepo);
   const adminCustomerService = new AdminCustomerService(adminCustomerRepo);
+  const inventoryService = new InventoryService(inventoryRepo);
   const adminProductService = new AdminProductService(
     productRepo,
     categoryRepo,
+    inventoryService,
   );
   const storefrontCategoryService = new StorefrontCategoryService(categoryRepo);
   const storefrontProductService = new StorefrontProductService(productRepo);
-  const orderService = new OrderService(
+  const orderService = new OrderService({
     orderRepo,
     productRepo,
+    couponRepo,
+    storeSettingsRepo,
+    inventoryService,
     cartRepo,
     auditRepo,
-  );
+  });
   const marketingService = new MarketingService(marketingRepo, productRepo);
   const couponService = new CouponService(couponRepo);
   const storeSettingsService = new StoreSettingsService(storeSettingsRepo);
@@ -257,5 +269,7 @@ export function registerDi(fastify: FastifyInstance): void {
     analyticsService,
     contactService,
     cartService,
+    inventoryRepo,
+    inventoryService,
   });
 }

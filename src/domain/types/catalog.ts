@@ -17,7 +17,7 @@ export interface ProductDimensions {
 
 export interface CategoryEntity {
   id: string;
-  store: StoreSlug;
+  store: StoreSlug | null;
   stores: StoreSlug[];
   name: string;
   slug: string;
@@ -46,7 +46,7 @@ export interface ProductVariantEntity {
 
 export interface ProductEntity {
   id: string;
-  store: StoreSlug;
+  store: StoreSlug | null;
   stores: StoreSlug[];
   categoryId: string;
   category?: {

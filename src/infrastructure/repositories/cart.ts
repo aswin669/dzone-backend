@@ -10,7 +10,10 @@ import type {
   CartItemEntity,
 } from '../../domain/types/cart';
 import type { StoreSlug } from '../../domain/types/catalog';
-import { resolveStoresFromRow } from '../../utils/store';
+import {
+  primaryStoreFromRow,
+  resolveStoresFromRow,
+} from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
@@ -59,7 +62,8 @@ function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
     inStock: availableStock >= row.qty && row.qty > 0,
     product: {
       id: product.id,
-      store: resolveStoresFromRow(product.stores, product.store)[0],
+      store: primaryStoreFromRow(product.stores, product.store),
+      stores: resolveStoresFromRow(product.stores, product.store),
       name: product.name,
       slug: product.slug,
       image: product.image,
@@ -156,14 +160,19 @@ export class CartRepository implements ICartRepository {
     }
 
     const mapped = cart.items.map(mapCartItem);
+    // A product shared by several storefronts belongs in each of their carts.
     const filtered = store
-      ? mapped.filter((i) => i.product.store === store)
+      ? mapped.filter((i) => i.product.stores.includes(store))
       : mapped;
 
     const storeSubtotals = { 'd-zone': 0, 'dream-moto': 0, 'dream-decore': 0 };
     for (const item of filtered) {
-      storeSubtotals[item.product.store] = Number(
-        (storeSubtotals[item.product.store] + item.lineTotal).toFixed(2),
+      // Viewing one storefront: attribute to it. Otherwise: primary store.
+      // Items assigned to no storefront are not attributed anywhere.
+      const bucket = store ?? item.product.store;
+      if (!bucket) continue;
+      storeSubtotals[bucket] = Number(
+        (storeSubtotals[bucket] + item.lineTotal).toFixed(2),
       );
     }
 

@@ -1,3 +1,4 @@
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import type { StoreSlug } from '../types/catalog';
 import type { CouponEntity, CouponType } from '../types/marketing';
 
@@ -21,10 +22,31 @@ export interface CreateCouponData {
 
 export type UpdateCouponData = Partial<CreateCouponData>;
 
+export interface CreateCouponRedemptionData {
+  couponId: string;
+  orderId: string;
+  checkoutId: string;
+  userId: string | null;
+  email: string;
+  discount: number;
+}
+
 export interface ICouponRepository {
   findMany(filter: CouponFilter): Promise<CouponEntity[]>;
   findById(id: string): Promise<CouponEntity | null>;
-  findByCode(code: string): Promise<CouponEntity | null>;
+  findByCode(
+    code: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<CouponEntity | null>;
+  /**
+   * Atomically claims one use of the coupon. Returns false if the coupon is
+   * inactive or its usage limit was reached (including by a concurrent order).
+   */
+  consumeUsage(id: string, tx: PrismaTransactionClient): Promise<boolean>;
+  createRedemption(
+    data: CreateCouponRedemptionData,
+    tx: PrismaTransactionClient,
+  ): Promise<void>;
   create(data: CreateCouponData): Promise<CouponEntity>;
   update(id: string, data: UpdateCouponData): Promise<CouponEntity>;
   delete(id: string): Promise<void>;

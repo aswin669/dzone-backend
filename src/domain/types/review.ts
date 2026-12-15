@@ -6,7 +6,7 @@ export interface ReviewProductSummary {
   id: string;
   name: string;
   slug?: string;
-  store: StoreSlug;
+  store: StoreSlug | null;
   image: string;
 }
 

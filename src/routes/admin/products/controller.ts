@@ -72,12 +72,14 @@ const adminProductsController: FastifyPluginAsync = async (fastify) => {
       throw new BadRequestError('Invalid product payload', body.error.flatten());
     }
 
-    const created = await fastify.di.adminProductService.create(body.data);
+    const created = await fastify.di.adminProductService.create(body.data, {
+      adminUserId: request.admin?.id ?? null,
+    });
     return reply.status(201).send({ status: 'success', data: created });
   });
 
   const handleUpdate = async (
-    request: { params: unknown; body: unknown },
+    request: { params: unknown; body: unknown; admin?: { id: string } },
     reply: { status: (code: number) => { send: (payload: unknown) => unknown } },
   ) => {
     const params = productIdParamSchema.safeParse(request.params);
@@ -93,6 +95,7 @@ const adminProductsController: FastifyPluginAsync = async (fastify) => {
     const updated = await fastify.di.adminProductService.update(
       params.data.id,
       body.data,
+      { adminUserId: request.admin?.id ?? null },
     );
     return reply.status(200).send({ status: 'success', data: updated });
   };
@@ -132,6 +135,7 @@ const adminProductsController: FastifyPluginAsync = async (fastify) => {
     const updated = await fastify.di.adminProductService.updateStock(
       params.data.id,
       body.data,
+      { adminUserId: request.admin?.id ?? null },
     );
     return reply.status(200).send({ status: 'success', data: updated });
   });

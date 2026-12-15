@@ -4,7 +4,7 @@ export interface WishlistProductItem {
   wishlistItemId: string;
   addedAt: Date;
   id: string;
-  store: StoreSlug;
+  store: StoreSlug | null;
   name: string;
   slug: string;
   price: number;

@@ -46,6 +46,12 @@ export interface UpdateOrderStatusInput {
   awb?: string | null;
   currentStage?: number;
   trackingStages?: TrackingStage[] | null;
+  /** Used only when orderStatus is CANCELLED. */
+  cancelReason?: string;
+}
+
+export interface OrderActor {
+  adminUserId: string | null;
 }
 
 export interface IOrderService {
@@ -69,5 +75,6 @@ export interface IOrderService {
   updateOrderStatus(
     id: string,
     input: UpdateOrderStatusInput,
+    actor: OrderActor,
   ): Promise<OrderEntity>;
 }
