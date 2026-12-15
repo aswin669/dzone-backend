@@ -13,6 +13,7 @@ import type {
   AdminUserEntity,
   SafeAdminUser,
 } from '../../domain/types/rbac';
+import { fromPrismaStore, toPrismaStore } from '../../utils/store';
 import { prisma } from '../prisma';
 
 function mapRole(
@@ -41,6 +42,7 @@ function mapAdminUser(
     roleId: row.roleId,
     role: mapRole(row.role),
     status: row.status as AdminStatus,
+    allowedStores: (row.allowedStores ?? []).map(fromPrismaStore),
     lastLogin: row.lastLogin,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -139,6 +141,7 @@ export class AdminRbacRepository implements IAdminRbacRepository {
         avatar: data.avatar ?? null,
         roleId: data.roleId,
         status: (data.status as PrismaAdminStatus) ?? PrismaAdminStatus.ACTIVE,
+        allowedStores: (data.allowedStores ?? []).map(toPrismaStore),
       },
       include: { role: true },
     });
@@ -157,6 +160,9 @@ export class AdminRbacRepository implements IAdminRbacRepository {
         ...(data.roleId !== undefined ? { roleId: data.roleId } : {}),
         ...(data.status !== undefined
           ? { status: data.status as PrismaAdminStatus }
+          : {}),
+        ...(data.allowedStores !== undefined
+          ? { allowedStores: data.allowedStores.map(toPrismaStore) }
           : {}),
       },
       include: { role: true },

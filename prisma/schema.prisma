@@ -467,17 +467,19 @@ model AdminRole {
 }
 
 model AdminUser {
-  id           String      @id @default(cuid())
-  name         String
-  email        String      @unique
-  passwordHash String
-  avatar       String?
-  roleId       String
-  role         AdminRole   @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  status       AdminStatus @default(ACTIVE)
-  lastLogin    DateTime?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  id            String      @id @default(cuid())
+  name          String
+  email         String      @unique
+  passwordHash  String
+  avatar        String?
+  roleId        String
+  role          AdminRole   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  status        AdminStatus @default(ACTIVE)
+  /// Storefronts this admin may manage; empty means all storefronts.
+  allowedStores StoreType[] @default([])
+  lastLogin     DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 
   auditLogs          AdminAuditLog[]
   loginHistory       AdminLoginHistory[]
@@ -576,16 +578,18 @@ model Cart {
 }
 
 model CartItem {
-  id        String   @id @default(cuid())
-  cartId    String
-  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  productId String
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  size      String?
-  color     String?
-  qty       Int      @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String     @id @default(cuid())
+  cartId      String
+  cart        Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size        String?
+  color       String?
+  qty         Int        @default(1)
+  /// Storefront the item was added from; null for items added before Phase 2.
+  originStore StoreType?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
 
   @@index([cartId])
   @@index([productId])

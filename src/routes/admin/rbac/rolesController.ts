@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 
 import { requireAdmin, requirePermission } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
+import { PERMISSION_CATALOG } from '../../../utils/permissions';
 import {
   createAdminRoleBodySchema,
   rbacIdParamSchema,
@@ -10,6 +11,20 @@ import {
 
 const adminRolesController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
+
+  fastify.get(
+    '/permissions',
+    {
+      schema: {
+        tags: ['Admin RBAC'],
+        security: [{ bearerAuth: [] }],
+        summary:
+          'Permission catalog for role editing. Legacy module keys (catalog, orders, ...) still grant every action in their module.',
+      },
+    },
+    async (_request, reply) =>
+      reply.status(200).send({ status: 'success', data: PERMISSION_CATALOG }),
+  );
 
   fastify.get(
     '/',
@@ -29,7 +44,7 @@ const adminRolesController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/',
     {
-      preHandler: [requirePermission('all')],
+      preHandler: [requirePermission('admins.manage')],
       schema: {
         tags: ['Admin RBAC'],
         security: [{ bearerAuth: [] }],
@@ -49,7 +64,7 @@ const adminRolesController: FastifyPluginAsync = async (fastify) => {
   fastify.patch(
     '/:id',
     {
-      preHandler: [requirePermission('all')],
+      preHandler: [requirePermission('admins.manage')],
       schema: {
         tags: ['Admin RBAC'],
         security: [{ bearerAuth: [] }],

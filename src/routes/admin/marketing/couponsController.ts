@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
+import { couponStores } from '../../../middleware/storeScopeLoaders';
 import { BadRequestError } from '../../../utils/errors';
 import {
   adminCouponListQuerySchema,
@@ -11,7 +12,8 @@ import {
 
 const adminCouponsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('marketing'));
+  fastify.addHook('preHandler', requireAccess({ read: 'marketing.read', write: 'marketing.write' }));
+  fastify.addHook('preHandler', storeScopeGuard({ loadRecordStores: couponStores(fastify) }));
 
   fastify.get(
     '/',

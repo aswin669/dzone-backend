@@ -4,6 +4,7 @@ import type {
   AdminUserEntity,
   SafeAdminUser,
 } from '../types/rbac';
+import type { StoreSlug } from '../../utils/store';
 
 export interface CreateAdminRoleData {
   name: string;
@@ -24,6 +25,7 @@ export interface CreateAdminUserData {
   avatar?: string | null;
   roleId: string;
   status?: AdminStatus;
+  allowedStores?: StoreSlug[];
 }
 
 export interface UpdateAdminUserData {
@@ -31,6 +33,7 @@ export interface UpdateAdminUserData {
   avatar?: string | null;
   roleId?: string;
   status?: AdminStatus;
+  allowedStores?: StoreSlug[];
 }
 
 export interface IAdminRbacRepository {

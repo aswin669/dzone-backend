@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 
 import { requireAdmin } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
+import { effectivePermissions } from '../../../utils/permissions';
 import { adminLoginBodySchema, refreshTokenBodySchema } from './dto';
 
 const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
@@ -38,7 +39,18 @@ const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
               : null,
         },
       );
-      return reply.status(200).send({ status: 'success', data: result });
+      return reply.status(200).send({
+        status: 'success',
+        data: {
+          ...result,
+          admin: {
+            ...result.admin,
+            effectivePermissions: effectivePermissions(
+              result.admin.role.permissions,
+            ),
+          },
+        },
+      });
     },
   );
 
@@ -110,7 +122,13 @@ const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
     },
     async (request, reply) => {
       const admin = await fastify.di.adminRbacService.getMe(request.admin!.id);
-      return reply.status(200).send({ status: 'success', data: admin });
+      return reply.status(200).send({
+        status: 'success',
+        data: {
+          ...admin,
+          effectivePermissions: effectivePermissions(admin.role.permissions),
+        },
+      });
     },
   );
 };

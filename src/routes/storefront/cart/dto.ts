@@ -15,6 +15,7 @@ export const addCartItemBodySchema = z.object({
   size: z.string().trim().min(1).nullable().optional(),
   color: z.string().trim().min(1).nullable().optional(),
   qty: z.coerce.number().int().min(1).max(100).default(1),
+  store: normalizedStoreSchema.optional(),
 });
 
 export const updateCartItemQtyBodySchema = z.object({

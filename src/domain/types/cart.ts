@@ -25,6 +25,8 @@ export interface CartItemEntity {
   size: string | null;
   color: string | null;
   qty: number;
+  /** Storefront the item was added from; null for older items. */
+  originStore: StoreSlug | null;
   unitPrice: number;
   lineTotal: number;
   availableStock: number;

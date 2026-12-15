@@ -44,6 +44,7 @@ export interface ICartRepository {
       size: string | null;
       color: string | null;
       qty: number;
+      originStore?: StoreSlug | null;
     },
     tx?: PrismaTransactionClient,
   ): Promise<StoredCartItem>;

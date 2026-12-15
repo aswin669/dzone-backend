@@ -1,5 +1,20 @@
 import { z } from 'zod';
 
+import { isKnownPermission } from '../../../utils/permissions';
+import { normalizedStoreSchema } from '../../../utils/validation';
+
+const permissionKeySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(isKnownPermission, (key) => ({ message: `Unknown permission "${key}"` }));
+
+/** Empty array = all storefronts. */
+const allowedStoresSchema = z
+  .array(normalizedStoreSchema)
+  .max(3)
+  .transform((stores) => Array.from(new Set(stores)));
+
 export const rbacIdParamSchema = z.object({
   id: z.string().cuid(),
 });
@@ -16,7 +31,7 @@ export const refreshTokenBodySchema = z.object({
 export const createAdminRoleBodySchema = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).nullable().optional(),
-  permissions: z.array(z.string().trim().min(1)).min(1),
+  permissions: z.array(permissionKeySchema).min(1),
 });
 
 export const updateAdminRoleBodySchema = createAdminRoleBodySchema.partial();
@@ -28,6 +43,7 @@ export const createAdminOperatorBodySchema = z.object({
   avatar: z.string().trim().url().nullable().optional(),
   roleId: z.string().cuid(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  allowedStores: allowedStoresSchema.optional(),
 });
 
 export const updateAdminOperatorBodySchema = z.object({
@@ -35,4 +51,5 @@ export const updateAdminOperatorBodySchema = z.object({
   avatar: z.string().trim().url().nullable().optional(),
   roleId: z.string().cuid().optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+  allowedStores: allowedStoresSchema.optional(),
 });

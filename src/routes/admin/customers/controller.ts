@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import {
   adminCustomerListQuerySchema,
@@ -10,7 +10,8 @@ import {
 
 const adminCustomersController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('customers'));
+  fastify.addHook('preHandler', requireAccess({ read: 'customers.read', write: 'customers.write' }));
+  fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(
     '/',

@@ -6,6 +6,8 @@ export interface AddCartItemInput {
   size?: string | null;
   color?: string | null;
   qty: number;
+  /** Storefront the shopper is on; the product must be sold there. */
+  store?: StoreSlug;
 }
 
 export interface ICartService {

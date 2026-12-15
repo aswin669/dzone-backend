@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import {
   settingsStoreParamSchema,
@@ -10,6 +10,8 @@ import {
 
 const adminSettingsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
+  fastify.addHook('preHandler', requireAccess({ read: null, write: 'settings.write' }));
+  fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(
     '/',

@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin } from '../../../middleware/auth';
+import { requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError, NotFoundError } from '../../../utils/errors';
 import {
   notificationIdParamSchema,
@@ -10,6 +10,7 @@ import {
 
 const adminNotificationsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
+  fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(
     '/',

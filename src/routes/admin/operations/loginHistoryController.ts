@@ -6,7 +6,7 @@ import { loginHistoryQuerySchema } from './dto';
 
 const adminLoginHistoryController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('all'));
+  fastify.addHook('preHandler', requirePermission('audit.read'));
 
   fastify.get(
     '/',

@@ -1,3 +1,4 @@
+import type { StoreSlug } from '../../utils/store';
 import type {
   CreateAdminRoleData,
   UpdateAdminRoleData,
@@ -18,6 +19,8 @@ export interface CreateAdminOperatorInput {
   avatar?: string | null;
   roleId: string;
   status?: AdminStatus;
+  /** Empty or omitted = all storefronts. */
+  allowedStores?: StoreSlug[];
 }
 
 export interface LoginRequestMeta {

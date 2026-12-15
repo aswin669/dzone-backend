@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import {
   adminReviewListQuerySchema,
@@ -10,7 +10,8 @@ import {
 
 const adminReviewsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('reviews_moderate'));
+  fastify.addHook('preHandler', requireAccess({ read: 'reviews.moderate', write: 'reviews.moderate' }));
+  fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(
     '/',

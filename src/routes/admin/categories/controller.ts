@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
+import { categoryStores } from '../../../middleware/storeScopeLoaders';
 import { BadRequestError } from '../../../utils/errors';
 import {
   adminCategoryListQuerySchema,
@@ -15,7 +16,8 @@ import { categoryEntitySchema } from './schema';
 
 const adminCategoriesController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('catalog'));
+  fastify.addHook('preHandler', requireAccess({ read: 'catalog.read', write: 'catalog.write' }));
+  fastify.addHook('preHandler', storeScopeGuard({ loadRecordStores: categoryStores(fastify) }));
 
   fastify.get(
     '/',

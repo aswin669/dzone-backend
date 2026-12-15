@@ -74,6 +74,18 @@ export class CartService implements ICartService {
       if (!product) {
         throw new NotFoundError('Product not found');
       }
+      if (
+        input.store &&
+        !(await this.productRepo.isPurchasableInStore(
+          input.productId,
+          input.store,
+          tx,
+        ))
+      ) {
+        throw new BadRequestError(
+          `"${product.name}" is not available on this storefront`,
+        );
+      }
 
       const available = resolveAvailableStock(product, size, color);
       const cartId = await this.cartRepo.findOrCreateCartId(identity, tx);
@@ -102,6 +114,7 @@ export class CartService implements ICartService {
             size,
             color,
             qty: input.qty,
+            originStore: input.store ?? null,
           },
           tx,
         );
@@ -240,6 +253,16 @@ export class CartService implements ICartService {
     for (const item of items) {
       const product = await this.productRepo.findById(item.productId, tx);
       if (!product || product.status !== 'Active') continue;
+      if (
+        item.store &&
+        !(await this.productRepo.isPurchasableInStore(
+          item.productId,
+          item.store,
+          tx,
+        ))
+      ) {
+        continue;
+      }
 
       const size = item.size ?? null;
       const color = item.color ?? null;
@@ -272,7 +295,14 @@ export class CartService implements ICartService {
         await this.cartRepo.updateItemQty(existing.id, nextQty, tx);
       } else {
         await this.cartRepo.createItem(
-          { cartId, productId: item.productId, size, color, qty: nextQty },
+          {
+            cartId,
+            productId: item.productId,
+            size,
+            color,
+            qty: nextQty,
+            originStore: item.store ?? null,
+          },
           tx,
         );
       }

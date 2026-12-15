@@ -11,8 +11,10 @@ import type {
 } from '../../domain/types/cart';
 import type { StoreSlug } from '../../domain/types/catalog';
 import {
+  fromPrismaStore,
   primaryStoreFromRow,
   resolveStoresFromRow,
+  toPrismaStore,
 } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
@@ -56,6 +58,7 @@ function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
     size: row.size,
     color: row.color,
     qty: row.qty,
+    originStore: row.originStore ? fromPrismaStore(row.originStore) : null,
     unitPrice,
     lineTotal,
     availableStock,
@@ -167,9 +170,14 @@ export class CartRepository implements ICartRepository {
 
     const storeSubtotals = { 'd-zone': 0, 'dream-moto': 0, 'dream-decore': 0 };
     for (const item of filtered) {
-      // Viewing one storefront: attribute to it. Otherwise: primary store.
-      // Items assigned to no storefront are not attributed anywhere.
-      const bucket = store ?? item.product.store;
+      // Viewing one storefront: attribute to it. Otherwise: the storefront
+      // the item was added from, if the product is still sold there, else
+      // its primary storefront. Items on no storefront are not attributed.
+      const origin =
+        item.originStore && item.product.stores.includes(item.originStore)
+          ? item.originStore
+          : null;
+      const bucket = store ?? origin ?? item.product.store;
       if (!bucket) continue;
       storeSubtotals[bucket] = Number(
         (storeSubtotals[bucket] + item.lineTotal).toFixed(2),
@@ -239,12 +247,17 @@ export class CartRepository implements ICartRepository {
       size: string | null;
       color: string | null;
       qty: number;
+      originStore?: StoreSlug | null;
     },
     tx?: PrismaTransactionClient,
   ): Promise<StoredCartItem> {
     const client = tx ?? prisma;
+    const { originStore, ...rest } = data;
     return client.cartItem.create({
-      data,
+      data: {
+        ...rest,
+        originStore: originStore ? toPrismaStore(originStore) : null,
+      },
       select: {
         id: true,
         cartId: true,

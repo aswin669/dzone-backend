@@ -1,11 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin } from '../../../middleware/auth';
+import { requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import { adminGlobalSearchQuerySchema } from './dto';
 
 const adminSearchController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
+  fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(
     '/',

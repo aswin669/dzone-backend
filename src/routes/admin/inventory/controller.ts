@@ -1,13 +1,14 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import { lowStockQuerySchema } from '../products/dto';
 import { inventoryMovementsQuerySchema } from './dto';
 
 const adminInventoryController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('catalog'));
+  fastify.addHook('preHandler', requireAccess({ read: 'inventory.read', write: 'inventory.adjust' }));
+  fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(
     '/low-stock',

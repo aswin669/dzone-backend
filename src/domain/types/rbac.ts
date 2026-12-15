@@ -1,3 +1,5 @@
+import type { StoreSlug } from '../../utils/store';
+
 export type AdminStatus = 'ACTIVE' | 'INACTIVE';
 
 export interface AdminRoleEntity {
@@ -19,6 +21,8 @@ export interface AdminUserEntity {
   roleId: string;
   role: AdminRoleEntity;
   status: AdminStatus;
+  /** Storefronts this admin may manage; empty means all. */
+  allowedStores: StoreSlug[];
   lastLogin: Date | null;
   createdAt: Date;
   updatedAt: Date;

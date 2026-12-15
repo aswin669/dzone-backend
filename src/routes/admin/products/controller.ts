@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
+import { productStores } from '../../../middleware/storeScopeLoaders';
 import { BadRequestError } from '../../../utils/errors';
 import {
   adminProductListQuerySchema,
@@ -16,7 +17,8 @@ import { productEntitySchema } from './schema';
 
 const adminProductsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('catalog'));
+  fastify.addHook('preHandler', requireAccess({ read: 'catalog.read', write: 'catalog.write' }));
+  fastify.addHook('preHandler', storeScopeGuard({ loadRecordStores: productStores(fastify) }));
 
   fastify.get(
     '/',
@@ -145,6 +147,9 @@ const adminProductsController: FastifyPluginAsync = async (fastify) => {
   fastify.patch(
     '/:id/storefronts',
     {
+      // Only the storefronts named in the body change, so a brand admin may
+      // add or remove their own storefront on a shared product.
+      config: { storeScope: 'body-only' },
       schema: {
         tags: ['Admin Products'],
         security: [{ bearerAuth: [] }],

@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, requirePermission } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
+import { orderStores } from '../../../middleware/storeScopeLoaders';
 import { BadRequestError } from '../../../utils/errors';
 import { exportOrdersQuerySchema } from '../analytics/dto';
 import {
@@ -11,7 +12,8 @@ import {
 
 const adminOrdersController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('orders'));
+  fastify.addHook('preHandler', requireAccess({ read: 'orders.read', write: 'orders.update' }));
+  fastify.addHook('preHandler', storeScopeGuard({ loadRecordStores: orderStores(fastify) }));
 
   fastify.get(
     '/',

@@ -68,9 +68,14 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
         throw new BadRequestError('Invalid cart item payload', body.error.flatten());
       }
 
+      // The storefront may come in the body or, like GET /cart, as ?store=.
+      const query = cartQuerySchema.safeParse(request.query);
       const cart = await fastify.di.cartService.addItem(
         resolveCartIdentity(request),
-        body.data,
+        {
+          ...body.data,
+          store: body.data.store ?? (query.success ? query.data.store : undefined),
+        },
       );
       return reply.status(201).send({ status: 'success', data: cart });
     },

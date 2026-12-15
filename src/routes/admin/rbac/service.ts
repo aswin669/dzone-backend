@@ -238,6 +238,7 @@ export class AdminRbacService implements IAdminRbacService {
       avatar: input.avatar ?? null,
       roleId: input.roleId,
       status: input.status ?? 'ACTIVE',
+      allowedStores: input.allowedStores ?? [],
     });
   }
 

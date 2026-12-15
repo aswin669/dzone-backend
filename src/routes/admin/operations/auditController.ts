@@ -6,7 +6,7 @@ import { auditLogsQuerySchema } from './dto';
 
 const adminAuditLogsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('all'));
+  fastify.addHook('preHandler', requirePermission('audit.read'));
 
   fastify.get(
     '/',

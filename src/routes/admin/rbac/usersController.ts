@@ -10,7 +10,7 @@ import {
 
 const adminUsersController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
-  fastify.addHook('preHandler', requirePermission('all'));
+  fastify.addHook('preHandler', requirePermission('admins.manage'));
 
   fastify.get(
     '/',
