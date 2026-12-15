@@ -1,0 +1,110 @@
+import {
+  PaymentAttemptStatus as PrismaPaymentAttemptStatus,
+  PaymentGateway as PrismaPaymentGateway,
+  type Payment,
+} from '@prisma/client';
+
+import type { IPaymentRepository } from '../../domain/repositories/IPaymentRepository';
+import type {
+  PaymentAttemptStatus,
+  PaymentEntity,
+  PaymentGatewayName,
+} from '../../domain/types/order';
+import type { PrismaTransactionClient } from '../../utils/transaction';
+import { prisma } from '../prisma';
+
+export function mapPayment(row: Payment): PaymentEntity {
+  return {
+    id: row.id,
+    checkoutId: row.checkoutId,
+    gateway: row.gateway as PaymentGatewayName,
+    gatewayOrderId: row.gatewayOrderId,
+    gatewayPaymentId: row.gatewayPaymentId,
+    amount: Number(row.amount),
+    currency: row.currency,
+    status: row.status as PaymentAttemptStatus,
+    failureReason: row.failureReason,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export class PaymentRepository implements IPaymentRepository {
+  async create(data: {
+    checkoutId: string;
+    gateway: PaymentGatewayName;
+    gatewayOrderId: string;
+    amount: number;
+    currency: string;
+  }): Promise<PaymentEntity> {
+    const row = await prisma.payment.create({
+      data: {
+        checkoutId: data.checkoutId,
+        gateway: data.gateway as PrismaPaymentGateway,
+        gatewayOrderId: data.gatewayOrderId,
+        amount: data.amount,
+        currency: data.currency,
+      },
+    });
+    return mapPayment(row);
+  }
+
+  async findOpen(
+    checkoutId: string,
+    amount: number,
+  ): Promise<PaymentEntity | null> {
+    const row = await prisma.payment.findFirst({
+      where: {
+        checkoutId,
+        amount,
+        status: PrismaPaymentAttemptStatus.CREATED,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row ? mapPayment(row) : null;
+  }
+
+  async findPaidByCheckout(
+    checkoutId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<PaymentEntity | null> {
+    const row = await (tx ?? prisma).payment.findFirst({
+      where: { checkoutId, status: PrismaPaymentAttemptStatus.PAID },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return row ? mapPayment(row) : null;
+  }
+
+  async findByGatewayOrderId(
+    gatewayOrderId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<PaymentEntity | null> {
+    const row = await (tx ?? prisma).payment.findUnique({
+      where: { gatewayOrderId },
+    });
+    return row ? mapPayment(row) : null;
+  }
+
+  async markPaid(
+    gatewayOrderId: string,
+    gatewayPaymentId: string,
+    tx: PrismaTransactionClient,
+  ): Promise<boolean> {
+    const { count } = await tx.payment.updateMany({
+      where: { gatewayOrderId, status: PrismaPaymentAttemptStatus.CREATED },
+      data: {
+        status: PrismaPaymentAttemptStatus.PAID,
+        gatewayPaymentId,
+        failureReason: null,
+      },
+    });
+    return count === 1;
+  }
+
+  async recordFailure(gatewayOrderId: string, reason: string): Promise<void> {
+    await prisma.payment.updateMany({
+      where: { gatewayOrderId, status: PrismaPaymentAttemptStatus.CREATED },
+      data: { failureReason: reason.slice(0, 500) },
+    });
+  }
+}

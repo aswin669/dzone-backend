@@ -3,14 +3,21 @@ import type {
   InventoryMovementFilter,
 } from '../../../domain/repositories/IInventoryRepository';
 import type { IInventoryService } from '../../../domain/services/IInventoryService';
-import type { PaginatedResult } from '../../../domain/types/catalog';
+import type { PaginatedResult, StoreSlug } from '../../../domain/types/catalog';
 import type {
   InventoryMovementEntity,
   MovementContext,
+  StockAdjustmentResult,
   StockLine,
+  StockListFilter,
+  StockMismatch,
+  StockRow,
 } from '../../../domain/types/inventory';
 import { BadRequestError, NotFoundError } from '../../../utils/errors';
-import type { PrismaTransactionClient } from '../../../utils/transaction';
+import {
+  type PrismaTransactionClient,
+  runTransaction,
+} from '../../../utils/transaction';
 
 export class InventoryService implements IInventoryService {
   constructor(private readonly inventoryRepo: IInventoryRepository) {}
@@ -138,6 +145,112 @@ export class InventoryService implements IInventoryService {
     filter: InventoryMovementFilter,
   ): Promise<PaginatedResult<InventoryMovementEntity>> {
     return this.inventoryRepo.findMovements(filter);
+  }
+
+  async listStock(filter: StockListFilter): Promise<PaginatedResult<StockRow>> {
+    return this.inventoryRepo.listStock(filter);
+  }
+
+  /**
+   * Adds or removes units (a delivery arrived, a count found breakage). A
+   * removal never takes stock below zero. Products with variants are
+   * adjusted per variant; their total follows.
+   */
+  async adjust(
+    input: { productId: string; variantId: string | null; delta: number; note: string },
+    actor: { adminUserId: string | null },
+  ): Promise<StockAdjustmentResult> {
+    if (!Number.isInteger(input.delta) || input.delta === 0) {
+      throw new BadRequestError('Adjustment must be a non-zero whole number');
+    }
+
+    return runTransaction(async (tx) => {
+      const target = await this.inventoryRepo.describeTarget(
+        input.productId,
+        input.variantId,
+        tx,
+      );
+      if (!target) throw new NotFoundError('Product not found');
+      if (target.variantCount > 0 && !input.variantId) {
+        throw new BadRequestError(
+          'This product has variants; adjust a specific variant',
+        );
+      }
+      if (input.variantId && !target.variantOnProduct) {
+        throw new NotFoundError('Variant not found on this product');
+      }
+
+      const line = {
+        productId: input.productId,
+        variantId: input.variantId,
+        qty: Math.abs(input.delta),
+      };
+      let stock: number;
+      if (input.delta < 0) {
+        const next = input.variantId
+          ? await this.inventoryRepo.decrementVariant(input.variantId, line.qty, tx)
+          : await this.inventoryRepo.decrementProduct(input.productId, line.qty, tx);
+        if (next === null) {
+          throw new BadRequestError(
+            `Cannot remove ${line.qty} units: that is more than is in stock`,
+          );
+        }
+        stock = next;
+      } else {
+        stock = input.variantId
+          ? await this.inventoryRepo.incrementVariant(input.variantId, line.qty, tx)
+          : await this.inventoryRepo.incrementProduct(input.productId, line.qty, tx);
+      }
+
+      const productStock = input.variantId
+        ? await this.inventoryRepo.syncProductStockFromVariants(input.productId, tx)
+        : stock;
+      await this.record(
+        line,
+        input.delta,
+        stock,
+        { reason: 'ADMIN_ADJUST', adminUserId: actor.adminUserId, note: input.note },
+        tx,
+      );
+
+      return {
+        productId: input.productId,
+        variantId: input.variantId,
+        stock,
+        productStock,
+      };
+    });
+  }
+
+  async findStockMismatches(store?: StoreSlug): Promise<StockMismatch[]> {
+    return this.inventoryRepo.findStockMismatches(store);
+  }
+
+  /** Resets a product's total to the sum of its variants, with a ledger row. */
+  async reconcileProduct(
+    productId: string,
+    actor: { adminUserId: string | null },
+  ): Promise<{ productId: string; before: number; after: number }> {
+    return runTransaction(async (tx) => {
+      const locked = await this.inventoryRepo.lockProduct(productId, tx);
+      if (!locked) throw new NotFoundError('Product not found');
+      if (locked.variantCount === 0) {
+        throw new BadRequestError(
+          'This product has no variants; its stock is not derived from anything',
+        );
+      }
+      const after = await this.inventoryRepo.syncProductStockFromVariants(productId, tx);
+      await this.recordExternalChange(
+        { productId, variantId: null, before: locked.stock, after },
+        {
+          reason: 'ADMIN_ADJUST',
+          adminUserId: actor.adminUserId,
+          note: 'Reconciled product total with the sum of its variants',
+        },
+        tx,
+      );
+      return { productId, before: locked.stock, after };
+    });
   }
 
   private async record(

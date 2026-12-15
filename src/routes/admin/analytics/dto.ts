@@ -24,17 +24,3 @@ export const trackVisitorBodySchema = z.object({
   deviceType: z.string().trim().max(50).nullable().optional(),
   durationSeconds: z.coerce.number().int().min(0).max(86400).optional(),
 });
-
-export const exportOrdersQuerySchema = z.object({
-  store: normalizedStoreSchema.optional(),
-  orderStatus: z
-    .enum([
-      'PENDING',
-      'CONFIRMED',
-      'PROCESSING',
-      'SHIPPED',
-      'DELIVERED',
-      'CANCELLED',
-    ])
-    .optional(),
-});

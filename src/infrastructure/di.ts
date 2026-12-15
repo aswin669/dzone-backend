@@ -15,6 +15,8 @@ import type { IContactRepository } from '../domain/repositories/IContactReposito
 import type { ICouponRepository } from '../domain/repositories/ICouponRepository';
 import type { IMarketingRepository } from '../domain/repositories/IMarketingRepository';
 import type { IOrderRepository } from '../domain/repositories/IOrderRepository';
+import type { IPaymentRepository } from '../domain/repositories/IPaymentRepository';
+import type { IRefundRepository } from '../domain/repositories/IRefundRepository';
 import type { IProductRepository } from '../domain/repositories/IProductRepository';
 import type { IRefreshTokenRepository } from '../domain/repositories/IRefreshTokenRepository';
 import type { IReviewRepository } from '../domain/repositories/IReviewRepository';
@@ -38,6 +40,7 @@ import type {
 import type { IMarketingService } from '../domain/services/IMarketingService';
 import type { IMediaStorageService } from '../domain/services/IMediaStorageService';
 import type { IOrderService } from '../domain/services/IOrderService';
+import type { IPaymentGateway } from '../domain/services/IPaymentGateway';
 import type { IReviewService } from '../domain/services/IReviewService';
 import type { IStorefrontCategoryService } from '../domain/services/IStorefrontCategoryService';
 import type { IStorefrontProductService } from '../domain/services/IStorefrontProductService';
@@ -48,6 +51,7 @@ import { AdminCustomerService } from '../routes/admin/customers/service';
 import { AnalyticsService } from '../routes/admin/analytics/service';
 import { AdminProductService } from '../routes/admin/products/service';
 import { AdminRbacService } from '../routes/admin/rbac/service';
+import { RefundService } from '../routes/admin/orders/refundService';
 import { StoreSettingsService } from '../routes/admin/settings/service';
 import { AccountService } from '../routes/storefront/account/service';
 import { CustomerAuthService } from '../routes/storefront/auth/service';
@@ -58,11 +62,13 @@ import { ContactService } from '../routes/storefront/contact/service';
 import { CouponService } from '../routes/storefront/coupons/service';
 import { MarketingService } from '../routes/storefront/marketing/service';
 import { OrderService } from '../routes/storefront/orders/service';
+import { PaymentService } from '../routes/storefront/payments/service';
 import { StorefrontProductService } from '../routes/storefront/products/service';
 import { ReviewService } from '../routes/storefront/reviews/service';
 import { WishlistService } from '../routes/storefront/wishlist/service';
 import { CloudinaryMediaStorageService } from '../services/CloudinaryMediaStorageService';
 import { LocalMediaStorageService } from '../services/LocalMediaStorageService';
+import { RazorpayGateway, razorpayConfigFromEnv } from '../services/RazorpayGateway';
 import { SmtpEmailService } from '../services/SmtpEmailService';
 import { AddressRepository } from './repositories/address';
 import { AdminCustomerRepository } from './repositories/adminCustomer';
@@ -75,7 +81,9 @@ import { ContactRepository } from './repositories/contact';
 import { CouponRepository } from './repositories/coupon';
 import { MarketingRepository } from './repositories/marketing';
 import { OrderRepository } from './repositories/order';
+import { PaymentRepository } from './repositories/payment';
 import { ProductRepository } from './repositories/product';
+import { RefundRepository } from './repositories/refund';
 import { RefreshTokenRepository } from './repositories/refreshToken';
 import { ReviewRepository } from './repositories/review';
 import { StoreSettingsRepository } from './repositories/storeSettings';
@@ -124,6 +132,11 @@ export interface DiContainer {
   cartService: ICartService;
   inventoryRepo: IInventoryRepository;
   inventoryService: IInventoryService;
+  refundRepo: IRefundRepository;
+  paymentRepo: IPaymentRepository;
+  paymentGateway: IPaymentGateway;
+  refundService: RefundService;
+  paymentService: PaymentService;
 }
 
 declare module 'fastify' {
@@ -152,6 +165,11 @@ export function registerDi(fastify: FastifyInstance): void {
   const contactRepo = new ContactRepository();
   const cartRepo = new CartRepository();
   const inventoryRepo = new InventoryRepository();
+  const refundRepo = new RefundRepository();
+  const paymentRepo = new PaymentRepository();
+  const paymentGateway: IPaymentGateway = new RazorpayGateway(
+    razorpayConfigFromEnv(process.env),
+  );
 
   const useCloudinary =
     process.env.NODE_ENV !== 'test' &&
@@ -219,7 +237,24 @@ export function registerDi(fastify: FastifyInstance): void {
     couponRepo,
     storeSettingsRepo,
     inventoryService,
+    refundRepo,
     cartRepo,
+    auditRepo,
+  });
+  const refundService = new RefundService({
+    orderRepo,
+    refundRepo,
+    paymentRepo,
+    productRepo,
+    inventoryService,
+    gateway: paymentGateway,
+    auditRepo,
+  });
+  const paymentService = new PaymentService({
+    orderRepo,
+    paymentRepo,
+    refundRepo,
+    gateway: paymentGateway,
     auditRepo,
   });
   const marketingService = new MarketingService(marketingRepo, productRepo);
@@ -271,5 +306,10 @@ export function registerDi(fastify: FastifyInstance): void {
     cartService,
     inventoryRepo,
     inventoryService,
+    refundRepo,
+    paymentRepo,
+    paymentGateway,
+    refundService,
+    paymentService,
   });
 }

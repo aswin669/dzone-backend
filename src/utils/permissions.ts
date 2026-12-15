@@ -25,6 +25,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
   { key: 'reviews.moderate', group: 'Catalog', label: 'Moderate reviews' },
   { key: 'orders.read', group: 'Sales', label: 'View orders' },
   { key: 'orders.update', group: 'Sales', label: 'Update and cancel orders' },
+  { key: 'orders.refund', group: 'Sales', label: 'Create and process refunds' },
   { key: 'customers.read', group: 'Sales', label: 'View customers' },
   { key: 'customers.write', group: 'Sales', label: 'Edit customers' },
   { key: 'marketing.read', group: 'Marketing', label: 'View coupons, banners, deals and flash sales' },

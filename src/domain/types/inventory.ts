@@ -39,3 +39,57 @@ export interface MovementContext {
   adminUserId?: string | null;
   note?: string | null;
 }
+
+export type StockLevelFilter = 'all' | 'low' | 'out';
+
+export interface StockVariantRow {
+  id: string;
+  sku: string | null;
+  size: string | null;
+  color: string | null;
+  stock: number;
+}
+
+/** One product as the inventory page shows it: one shared stock figure. */
+export interface StockRow {
+  productId: string;
+  name: string;
+  sku: string;
+  image: string;
+  status: string;
+  stores: StoreSlug[];
+  stock: number;
+  variants: StockVariantRow[];
+  /** Product or any variant at or below the threshold. */
+  low: boolean;
+  /** Product or any variant at zero. */
+  out: boolean;
+}
+
+export interface StockListFilter {
+  store?: StoreSlug;
+  search?: string;
+  level: StockLevelFilter;
+  threshold: number;
+  page: number;
+  limit: number;
+}
+
+export interface StockMismatch {
+  productId: string;
+  name: string;
+  sku: string;
+  stores: StoreSlug[];
+  productStock: number;
+  variantTotal: number;
+  variantCount: number;
+}
+
+export interface StockAdjustmentResult {
+  productId: string;
+  variantId: string | null;
+  /** New stock of the adjusted line (the variant, or the product). */
+  stock: number;
+  /** New product total. */
+  productStock: number;
+}

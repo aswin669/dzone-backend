@@ -39,6 +39,29 @@ enum PaymentStatus {
   PAID
   FAILED
   REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  /// Claimed while the gateway refund call is in flight.
+  PROCESSING
+  PROCESSED
+  REJECTED
+}
+
+enum RefundMethod {
+  GATEWAY
+  MANUAL
+}
+
+enum PaymentGateway {
+  RAZORPAY
+}
+
+enum PaymentAttemptStatus {
+  CREATED
+  PAID
 }
 
 enum OrderStatus {
@@ -282,10 +305,14 @@ model Order {
   trackingStages  Json?
   cancelReason    String?
   cancelledAt     DateTime?
+  /// Per-storefront sequence (e.g. INV-DZ-000001), issued on first invoice.
+  invoiceNumber   String?       @unique
+  invoicedAt      DateTime?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   items              OrderItem[]
+  refunds            Refund[]
   statusHistory      OrderStatusEvent[]
   couponRedemption   CouponRedemption?
   inventoryMovements InventoryMovement[]
@@ -372,6 +399,52 @@ model OrderStatusEvent {
 
   @@index([orderId, createdAt])
   @@map("order_status_events")
+}
+
+/// Money returned on an order. Created PENDING (by an admin, or automatically
+/// when a paid order is cancelled), then processed through the gateway or
+/// recorded as a manual refund. restockItems: [{ orderItemId, qty }].
+model Refund {
+  id              String        @id @default(cuid())
+  orderId         String
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount          Decimal       @db.Decimal(12, 2)
+  reason          String
+  status          RefundStatus  @default(PENDING)
+  method          RefundMethod?
+  restockItems    Json?
+  restocked       Boolean       @default(false)
+  gatewayRefundId String?       @unique
+  reference       String?
+  note            String?
+  requestedById   String?
+  requestedBy     AdminUser?    @relation("RefundRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  processedById   String?
+  processedBy     AdminUser?    @relation("RefundProcessedBy", fields: [processedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime      @default(now())
+  processedAt     DateTime?
+
+  @@index([orderId, createdAt])
+  @@index([status])
+  @@map("refunds")
+}
+
+/// One gateway payment attempt for a checkout (all of its storefront orders).
+model Payment {
+  id               String               @id @default(cuid())
+  checkoutId       String
+  gateway          PaymentGateway
+  gatewayOrderId   String               @unique
+  gatewayPaymentId String?              @unique
+  amount           Decimal              @db.Decimal(12, 2)
+  currency         String               @default("INR")
+  status           PaymentAttemptStatus @default(CREATED)
+  failureReason    String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([checkoutId])
+  @@map("payments")
 }
 
 /// Stock ledger. Every change to Product.stock / ProductVariant.stock writes one
@@ -486,6 +559,8 @@ model AdminUser {
   refreshTokens      RefreshToken[]
   orderStatusEvents  OrderStatusEvent[]
   inventoryMovements InventoryMovement[]
+  refundsRequested   Refund[]            @relation("RefundRequestedBy")
+  refundsProcessed   Refund[]            @relation("RefundProcessedBy")
 
   @@index([roleId, status])
   @@map("admin_users")

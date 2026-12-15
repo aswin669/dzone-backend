@@ -2,7 +2,12 @@ import type { StoreSlug } from './catalog';
 
 export type PaymentMethod = 'COD' | 'ONLINE';
 
-export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+export type PaymentStatus =
+  | 'PENDING'
+  | 'PAID'
+  | 'FAILED'
+  | 'REFUNDED'
+  | 'PARTIALLY_REFUNDED';
 
 export type OrderStatus =
   | 'PENDING'
@@ -64,6 +69,8 @@ export interface OrderEntity {
   trackingStages: TrackingStage[] | null;
   cancelReason: string | null;
   cancelledAt: Date | null;
+  invoiceNumber: string | null;
+  invoicedAt: Date | null;
   items: OrderItemEntity[];
   createdAt: Date;
   updatedAt: Date;
@@ -90,6 +97,10 @@ export interface AdminOrderDetail extends OrderEntity {
     phone: string | null;
   } | null;
   statusHistory: OrderStatusEventEntity[];
+  refunds: RefundEntity[];
+  payments: PaymentEntity[];
+  /** total minus every refund that is not rejected. */
+  refundableAmount: number;
 }
 
 export interface OrderTrackingInfo {
@@ -116,4 +127,49 @@ export interface CheckoutResult {
   checkoutId: string;
   grandTotal: number;
   orders: OrderEntity[];
+}
+
+export type RefundStatus = 'PENDING' | 'PROCESSING' | 'PROCESSED' | 'REJECTED';
+export type RefundMethod = 'GATEWAY' | 'MANUAL';
+
+export interface RefundRestockItem {
+  orderItemId: string;
+  qty: number;
+}
+
+export interface RefundEntity {
+  id: string;
+  orderId: string;
+  amount: number;
+  reason: string;
+  status: RefundStatus;
+  method: RefundMethod | null;
+  restockItems: RefundRestockItem[];
+  restocked: boolean;
+  gatewayRefundId: string | null;
+  reference: string | null;
+  note: string | null;
+  requestedById: string | null;
+  requestedByName: string | null;
+  processedById: string | null;
+  processedByName: string | null;
+  createdAt: Date;
+  processedAt: Date | null;
+}
+
+export type PaymentGatewayName = 'RAZORPAY';
+export type PaymentAttemptStatus = 'CREATED' | 'PAID';
+
+export interface PaymentEntity {
+  id: string;
+  checkoutId: string;
+  gateway: PaymentGatewayName;
+  gatewayOrderId: string;
+  gatewayPaymentId: string | null;
+  amount: number;
+  currency: string;
+  status: PaymentAttemptStatus;
+  failureReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }

@@ -1,10 +1,14 @@
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import type { InventoryMovementFilter } from '../repositories/IInventoryRepository';
-import type { PaginatedResult } from '../types/catalog';
+import type { PaginatedResult, StoreSlug } from '../types/catalog';
 import type {
   InventoryMovementEntity,
   MovementContext,
+  StockAdjustmentResult,
   StockLine,
+  StockListFilter,
+  StockMismatch,
+  StockRow,
 } from '../types/inventory';
 
 /**
@@ -46,4 +50,15 @@ export interface IInventoryService {
   listMovements(
     filter: InventoryMovementFilter,
   ): Promise<PaginatedResult<InventoryMovementEntity>>;
+  listStock(filter: StockListFilter): Promise<PaginatedResult<StockRow>>;
+  /** Adds (delta > 0) or removes (delta < 0) units with an ADMIN_ADJUST ledger row. */
+  adjust(
+    input: { productId: string; variantId: string | null; delta: number; note: string },
+    actor: { adminUserId: string | null },
+  ): Promise<StockAdjustmentResult>;
+  findStockMismatches(store?: StoreSlug): Promise<StockMismatch[]>;
+  reconcileProduct(
+    productId: string,
+    actor: { adminUserId: string | null },
+  ): Promise<{ productId: string; before: number; after: number }>;
 }

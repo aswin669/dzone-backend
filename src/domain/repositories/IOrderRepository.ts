@@ -93,6 +93,29 @@ export interface IOrderRepository {
     data: UpdateOrderTrackingData,
     tx?: PrismaTransactionClient,
   ): Promise<OrderEntity>;
+  /** Next per-storefront order number, e.g. DZ-1001. */
+  nextOrderNumber(store: StoreSlug, tx: PrismaTransactionClient): Promise<string>;
+  /**
+   * Gives the order an invoice number (per-storefront sequence) unless it
+   * already has one, and returns it. Null when the order does not exist.
+   */
+  issueInvoiceNumber(
+    id: string,
+    tx: PrismaTransactionClient,
+  ): Promise<OrderEntity | null>;
+  /** Locks the order row for the rest of the transaction. */
+  lockById(id: string, tx: PrismaTransactionClient): Promise<OrderEntity | null>;
+  findByCheckout(
+    checkoutId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<OrderEntity[]>;
+  /** Conditional payment status change; false when the order was not in `from`. */
+  setPaymentStatus(
+    id: string,
+    from: PaymentStatus[],
+    to: PaymentStatus,
+    tx: PrismaTransactionClient,
+  ): Promise<boolean>;
   /**
    * Marks the order CANCELLED only if it is not already cancelled. Returns null
    * when another request cancelled it first, so the caller must not restock.
@@ -100,7 +123,8 @@ export interface IOrderRepository {
   cancelOrder(
     id: string,
     data: {
-      paymentStatus: PaymentStatus;
+      /** Omitted: payment status is left unchanged. */
+      paymentStatus?: PaymentStatus;
       cancelReason: string;
       cancelledAt: Date;
     },

@@ -5,6 +5,7 @@ import type { ICartRepository } from '../../../domain/repositories/ICartReposito
 import type { ICouponRepository } from '../../../domain/repositories/ICouponRepository';
 import type { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
 import type { IProductRepository } from '../../../domain/repositories/IProductRepository';
+import type { IRefundRepository } from '../../../domain/repositories/IRefundRepository';
 import type { IStoreSettingsRepository } from '../../../domain/repositories/IStoreSettingsRepository';
 import type { IInventoryService } from '../../../domain/services/IInventoryService';
 import type {
@@ -45,17 +46,12 @@ import {
   type PrismaTransactionClient,
   runTransaction,
 } from '../../../utils/transaction';
+import { restockedQtyByItem, restockOrderItem } from './restock';
 
 const STORE_LABELS: Record<StoreSlug, string> = {
   'd-zone': 'D-Zone',
   'dream-moto': 'Dream Moto',
   'dream-decore': 'Decore Dreams',
-};
-
-const ORDER_PREFIX: Record<StoreSlug, string> = {
-  'd-zone': 'DZ',
-  'dream-moto': 'DM',
-  'dream-decore': 'DD',
 };
 
 /** Used only when a storefront has no StoreSettings row yet. Matches the seed. */
@@ -69,6 +65,10 @@ const DEFAULT_SHIPPING: Record<
 };
 
 const CUSTOMER_CANCELLABLE = ['PENDING', 'CONFIRMED', 'PROCESSING'];
+
+/** Payment states that only the refund flow may set or leave. */
+const REFUND_PAYMENT_STATES: PaymentStatus[] = ['REFUNDED', 'PARTIALLY_REFUNDED'];
+const PAID_STATES: PaymentStatus[] = ['PAID', 'PARTIALLY_REFUNDED'];
 
 interface ResolvedLine {
   product: ProductEntity;
@@ -85,6 +85,7 @@ export interface OrderServiceDeps {
   couponRepo: ICouponRepository;
   storeSettingsRepo: IStoreSettingsRepository;
   inventoryService: IInventoryService;
+  refundRepo: IRefundRepository;
   cartRepo?: ICartRepository;
   auditRepo?: IAuditAndOperationsRepository;
 }
@@ -97,6 +98,7 @@ export class OrderService implements IOrderService {
   private readonly couponRepo: ICouponRepository;
   private readonly storeSettingsRepo: IStoreSettingsRepository;
   private readonly inventoryService: IInventoryService;
+  private readonly refundRepo: IRefundRepository;
   private readonly cartRepo?: ICartRepository;
   private readonly auditRepo?: IAuditAndOperationsRepository;
 
@@ -106,6 +108,7 @@ export class OrderService implements IOrderService {
     this.couponRepo = deps.couponRepo;
     this.storeSettingsRepo = deps.storeSettingsRepo;
     this.inventoryService = deps.inventoryService;
+    this.refundRepo = deps.refundRepo;
     this.cartRepo = deps.cartRepo;
     this.auditRepo = deps.auditRepo;
   }
@@ -178,7 +181,7 @@ export class OrderService implements IOrderService {
       const coupon = await this.applyCoupon(input.couponCode, groups, tx);
 
       // 3. Create one order per storefront, then take stock for its lines.
-      const checkoutId = `CHK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const checkoutId = `CHK-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
       const orders: OrderEntity[] = [];
 
       for (const group of groups) {
@@ -190,7 +193,7 @@ export class OrderService implements IOrderService {
           group.subtotal,
         );
         const total = round2(group.subtotal - group.discount + shippingFee);
-        const orderNumber = `${ORDER_PREFIX[group.store]}-${crypto.randomInt(10000, 99999)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+        const orderNumber = await this.orderRepo.nextOrderNumber(group.store, tx);
 
         const order = await this.orderRepo.create(
           {
@@ -394,6 +397,17 @@ export class OrderService implements IOrderService {
     const nextStatus = tracking.orderStatus;
 
     if (
+      tracking.paymentStatus !== undefined &&
+      tracking.paymentStatus !== existing.paymentStatus &&
+      (REFUND_PAYMENT_STATES.includes(tracking.paymentStatus) ||
+        REFUND_PAYMENT_STATES.includes(existing.paymentStatus))
+    ) {
+      throw new BadRequestError(
+        'Refunded payment states are set by processing a refund, not by editing the order',
+      );
+    }
+
+    if (
       existing.orderStatus === 'CANCELLED' &&
       nextStatus !== undefined &&
       nextStatus !== 'CANCELLED'
@@ -548,12 +562,14 @@ export class OrderService implements IOrderService {
     },
     tx: PrismaTransactionClient,
   ): Promise<OrderEntity> {
+    // Payment status is left alone unless the admin set it explicitly: money
+    // goes back through a refund, never by relabelling the order. The
+    // conditional update locks the row, so `cancelled` is current (a payment
+    // captured a moment ago is visible here).
     const cancelled = await this.orderRepo.cancelOrder(
       order.id,
       {
-        paymentStatus:
-          opts.paymentStatus ??
-          (order.paymentStatus === 'PAID' ? 'REFUNDED' : order.paymentStatus),
+        paymentStatus: opts.paymentStatus,
         cancelReason: opts.reason,
         cancelledAt: new Date(),
       },
@@ -563,6 +579,13 @@ export class OrderService implements IOrderService {
       throw new ConflictError('Order is already cancelled');
     }
 
+    const refunds = await this.refundRepo.findByOrder(order.id, tx);
+    // Units already returned by processed refunds must not be added twice.
+    const alreadyRestocked = restockedQtyByItem(
+      refunds,
+      (r) => r.status === 'PROCESSED' && r.restocked,
+    );
+
     const notRestocked: string[] = [];
     const ctx = {
       reason: 'ORDER_CANCEL' as const,
@@ -571,35 +594,34 @@ export class OrderService implements IOrderService {
       adminUserId: opts.adminUserId,
     };
 
-    for (const item of order.items) {
-      const product = await this.productRepo.findById(item.productId, tx);
-      if (!product) {
-        notRestocked.push(item.name);
-        continue;
-      }
+    for (const item of cancelled.items) {
+      const qty = item.qty - (alreadyRestocked.get(item.id) ?? 0);
+      const failed = await restockOrderItem(
+        { productRepo: this.productRepo, inventoryService: this.inventoryService },
+        item,
+        qty,
+        ctx,
+        tx,
+      );
+      if (failed) notRestocked.push(failed);
+    }
 
-      const variants = product.variants ?? [];
-      if (variants.length > 0) {
-        const variant = variants.find(
-          (v) => v.size === item.size && v.color === item.color,
-        );
-        if (!variant) {
-          // The variant was removed after purchase; Product.stock is derived
-          // from variants, so there is nothing safe to put the units back on.
-          notRestocked.push(
-            `${item.name} (${[item.size, item.color].filter(Boolean).join(' / ')})`,
-          );
-          continue;
-        }
-        await this.inventoryService.restock(
-          { productId: product.id, variantId: variant.id, qty: item.qty },
-          ctx,
-          tx,
-        );
-      } else {
-        await this.inventoryService.restock(
-          { productId: product.id, variantId: null, qty: item.qty },
-          ctx,
+    // A paid order that is cancelled owes the customer whatever has not
+    // already been refunded; queue that for an admin to process.
+    if (PAID_STATES.includes(cancelled.paymentStatus)) {
+      const committed = refunds
+        .filter((r) => r.status !== 'REJECTED')
+        .reduce((sum, r) => sum + r.amount, 0);
+      const owed = round2(cancelled.total - committed);
+      if (owed > 0) {
+        await this.refundRepo.create(
+          {
+            orderId: order.id,
+            amount: owed,
+            reason: `Order cancelled: ${opts.reason}`,
+            restockItems: [],
+            requestedById: opts.adminUserId,
+          },
           tx,
         );
       }

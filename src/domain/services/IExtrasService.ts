@@ -1,10 +1,10 @@
+import type { OrderExportFilter } from '../repositories/IAnalyticsRepository';
 import type { StoreSlug } from '../types/catalog';
 import type {
   AnalyticsOverview,
   ContactInquiryEntity,
   ContactStatus,
 } from '../types/extras';
-import type { OrderStatus } from '../types/order';
 import type {
   AdminDashboardAnalytics,
   TrackVisitorInput,
@@ -22,7 +22,7 @@ export interface IAnalyticsService {
     days?: number,
     store?: StoreSlug,
   ): Promise<VisitorAnalyticsSummary>;
-  exportOrdersCsv(store?: StoreSlug, orderStatus?: OrderStatus): Promise<string>;
+  exportOrdersCsv(filter: OrderExportFilter): Promise<string>;
 }
 
 export interface CreateContactInput {

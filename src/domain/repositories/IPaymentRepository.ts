@@ -1,0 +1,29 @@
+import type { PrismaTransactionClient } from '../../utils/transaction';
+import type { PaymentEntity, PaymentGatewayName } from '../types/order';
+
+export interface IPaymentRepository {
+  create(data: {
+    checkoutId: string;
+    gateway: PaymentGatewayName;
+    gatewayOrderId: string;
+    amount: number;
+    currency: string;
+  }): Promise<PaymentEntity>;
+  /** An unpaid gateway order for this checkout and amount that can be reused. */
+  findOpen(checkoutId: string, amount: number): Promise<PaymentEntity | null>;
+  findPaidByCheckout(
+    checkoutId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<PaymentEntity | null>;
+  findByGatewayOrderId(
+    gatewayOrderId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<PaymentEntity | null>;
+  /** CREATED -> PAID exactly once. Returns false if it was already paid. */
+  markPaid(
+    gatewayOrderId: string,
+    gatewayPaymentId: string,
+    tx: PrismaTransactionClient,
+  ): Promise<boolean>;
+  recordFailure(gatewayOrderId: string, reason: string): Promise<void>;
+}

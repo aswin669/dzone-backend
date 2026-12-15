@@ -184,6 +184,8 @@ export class AdminCustomerRepository implements IAdminCustomerRepository {
         trackingStages: (o.trackingStages as TrackingStage[] | null) ?? null,
         cancelReason: o.cancelReason,
         cancelledAt: o.cancelledAt,
+        invoiceNumber: o.invoiceNumber,
+        invoicedAt: o.invoicedAt,
         items: o.items.map((item) => ({
           id: item.id,
           orderId: item.orderId,

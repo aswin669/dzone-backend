@@ -1,17 +1,28 @@
-import type { IAnalyticsRepository } from '../../../domain/repositories/IAnalyticsRepository';
+import type {
+  IAnalyticsRepository,
+  OrderExportFilter,
+} from '../../../domain/repositories/IAnalyticsRepository';
 import type { IVisitorAnalyticsRepository } from '../../../domain/repositories/IVisitorAnalyticsRepository';
 import type { IAnalyticsService } from '../../../domain/services/IExtrasService';
 import type { StoreSlug } from '../../../domain/types/catalog';
 import type { AnalyticsOverview } from '../../../domain/types/extras';
-import type { OrderStatus } from '../../../domain/types/order';
 import type {
   AdminDashboardAnalytics,
   TrackVisitorInput,
   VisitorAnalyticsSummary,
 } from '../../../domain/types/visitor';
 
+/**
+ * Quotes a CSV cell. Text that a spreadsheet would run as a formula
+ * (=, +, -, @, tab, CR) gets a leading apostrophe: customer names and
+ * addresses are user input.
+ */
 function escapeCsv(val: unknown): string {
-  return `"${String(val ?? '').replace(/"/g, '""')}"`;
+  let text = String(val ?? '');
+  if (typeof val === 'string' && /^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 export class AnalyticsService implements IAnalyticsService {
@@ -43,17 +54,13 @@ export class AnalyticsService implements IAnalyticsService {
     return this.visitorRepo.getVisitorSummary(days, store);
   }
 
-  async exportOrdersCsv(
-    store?: StoreSlug,
-    orderStatus?: OrderStatus,
-  ): Promise<string> {
-    const orders = await this.analyticsRepo.findOrdersForExport(
-      store,
-      orderStatus,
-    );
+  async exportOrdersCsv(filter: OrderExportFilter): Promise<string> {
+    const orders = await this.analyticsRepo.findOrdersForExport(filter);
 
     const headers = [
       'Order Number',
+      'Invoice Number',
+      'Checkout ID',
       'Store',
       'Date',
       'Customer Name',
@@ -61,6 +68,7 @@ export class AnalyticsService implements IAnalyticsService {
       'Customer Phone',
       'Items Count',
       'Subtotal',
+      'Coupon',
       'Discount',
       'Shipping',
       'Total',
@@ -72,6 +80,8 @@ export class AnalyticsService implements IAnalyticsService {
     const rows = orders.map((o) =>
       [
         o.orderNumber,
+        o.invoiceNumber ?? '',
+        o.checkoutId ?? '',
         o.store,
         o.createdAt.toISOString(),
         o.customerName,
@@ -79,6 +89,7 @@ export class AnalyticsService implements IAnalyticsService {
         o.customerPhone,
         o.items.reduce((sum, i) => sum + i.qty, 0),
         o.subtotal,
+        o.couponCode ?? '',
         o.discount,
         o.shippingFee,
         o.total,

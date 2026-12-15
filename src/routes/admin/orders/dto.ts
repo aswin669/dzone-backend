@@ -16,6 +16,7 @@ export const paymentStatusSchema = z.enum([
   'PAID',
   'FAILED',
   'REFUNDED',
+  'PARTIALLY_REFUNDED',
 ]);
 
 export const adminOrderListQuerySchema = z.object({
@@ -58,3 +59,62 @@ export const updateOrderStatusBodySchema = z
       data.trackingStages !== undefined,
     { message: 'At least one status or tracking field must be provided' },
   );
+
+const money = z.coerce
+  .number()
+  .positive()
+  .max(10_000_000)
+  .refine((n) => Math.round(n * 100) === Number((n * 100).toFixed(6)), {
+    message: 'Amount can have at most 2 decimal places',
+  });
+
+export const refundParamSchema = z.object({
+  id: z.string().cuid(),
+  refundId: z.string().cuid(),
+});
+
+export const createRefundBodySchema = z.object({
+  amount: money,
+  reason: z.string().trim().min(3).max(300),
+  restockItems: z
+    .array(
+      z.object({
+        orderItemId: z.string().cuid(),
+        qty: z.coerce.number().int().min(1),
+      }),
+    )
+    .max(100)
+    .default([])
+    .refine(
+      (lines) => new Set(lines.map((l) => l.orderItemId)).size === lines.length,
+      { message: 'Each order line may appear only once' },
+    ),
+  note: z.string().trim().max(500).optional(),
+});
+
+export const processRefundBodySchema = z.object({
+  method: z.enum(['GATEWAY', 'MANUAL']).optional(),
+  reference: z.string().trim().min(1).max(120).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+export const rejectRefundBodySchema = z.object({
+  note: z.string().trim().min(1).max(500).optional(),
+});
+
+const isoDate = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+export const exportOrdersQuerySchema = z
+  .object({
+    store: normalizedStoreSchema.optional(),
+    orderStatus: orderStatusSchema.optional(),
+    paymentStatus: paymentStatusSchema.optional(),
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+  })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, {
+    message: '\'from\' must not be after \'to\'',
+  });

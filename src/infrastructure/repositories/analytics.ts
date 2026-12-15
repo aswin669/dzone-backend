@@ -1,6 +1,14 @@
-import { OrderStatus as PrismaOrderStatus, Prisma, UserRole } from '@prisma/client';
+import {
+  OrderStatus as PrismaOrderStatus,
+  PaymentStatus as PrismaPaymentStatus,
+  Prisma,
+  UserRole,
+} from '@prisma/client';
 
-import type { IAnalyticsRepository } from '../../domain/repositories/IAnalyticsRepository';
+import type {
+  IAnalyticsRepository,
+  OrderExportFilter,
+} from '../../domain/repositories/IAnalyticsRepository';
 import type { StoreSlug } from '../../domain/types/catalog';
 import type {
   AnalyticsOverview,
@@ -313,16 +321,25 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     };
   }
 
-  async findOrdersForExport(
-    store?: StoreSlug,
-    orderStatus?: OrderStatus,
-  ): Promise<OrderEntity[]> {
+  async findOrdersForExport(filter: OrderExportFilter): Promise<OrderEntity[]> {
+    const createdAt: Prisma.DateTimeFilter = {};
+    if (filter.from) createdAt.gte = new Date(`${filter.from}T00:00:00.000Z`);
+    if (filter.to) {
+      // inclusive: everything before the start of the next day
+      const end = new Date(`${filter.to}T00:00:00.000Z`);
+      end.setUTCDate(end.getUTCDate() + 1);
+      createdAt.lt = end;
+    }
     const rows = await prisma.order.findMany({
       where: {
-        ...(store ? { store: toPrismaStore(store) } : {}),
-        ...(orderStatus
-          ? { orderStatus: orderStatus as PrismaOrderStatus }
+        ...(filter.store ? { store: toPrismaStore(filter.store) } : {}),
+        ...(filter.orderStatus
+          ? { orderStatus: filter.orderStatus as PrismaOrderStatus }
           : {}),
+        ...(filter.paymentStatus
+          ? { paymentStatus: filter.paymentStatus as PrismaPaymentStatus }
+          : {}),
+        ...(filter.from || filter.to ? { createdAt } : {}),
       },
       include: { items: true },
       orderBy: { createdAt: 'desc' },
@@ -352,6 +369,8 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       trackingStages: (row.trackingStages as TrackingStage[] | null) ?? null,
       cancelReason: row.cancelReason,
       cancelledAt: row.cancelledAt,
+      invoiceNumber: row.invoiceNumber,
+      invoicedAt: row.invoicedAt,
       items: row.items.map((item) => ({
         id: item.id,
         orderId: item.orderId,

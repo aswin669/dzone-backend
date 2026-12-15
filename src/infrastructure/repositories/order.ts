@@ -29,8 +29,17 @@ import type {
   TrackingStage,
 } from '../../domain/types/order';
 import { fromPrismaStore, toPrismaStore } from '../../utils/store';
+import { mapPayment } from './payment';
+import { mapRefund, REFUND_INCLUDE } from './refund';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
+
+/** Short storefront code used in order and invoice numbers. */
+const STORE_CODE: Record<StoreSlug, 'DZ' | 'DM' | 'DD'> = {
+  'd-zone': 'DZ',
+  'dream-moto': 'DM',
+  'dream-decore': 'DD',
+};
 
 type OrderWithItems = Order & {
   items: OrderItem[];
@@ -75,6 +84,8 @@ function mapOrder(row: OrderWithItems): OrderEntity {
     trackingStages: (row.trackingStages as TrackingStage[] | null) ?? null,
     cancelReason: row.cancelReason,
     cancelledAt: row.cancelledAt,
+    invoiceNumber: row.invoiceNumber,
+    invoicedAt: row.invoicedAt,
     items: row.items.map(mapOrderItem),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -236,12 +247,27 @@ export class OrderRepository implements IOrderRepository {
           orderBy: { createdAt: 'asc' },
           include: { adminUser: { select: { name: true } } },
         },
+        refunds: { orderBy: { createdAt: 'asc' }, include: REFUND_INCLUDE },
       },
     });
     if (!row) return null;
 
+    const payments = row.checkoutId
+      ? await prisma.payment.findMany({
+          where: { checkoutId: row.checkoutId },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+    const refunds = row.refunds.map(mapRefund);
+    const committed = refunds
+      .filter((r) => r.status !== 'REJECTED')
+      .reduce((sum, r) => sum + r.amount, 0);
+
     return {
       ...mapOrder(row),
+      refunds,
+      payments: payments.map(mapPayment),
+      refundableAmount: Math.max(0, Number((Number(row.total) - committed).toFixed(2))),
       user: row.user,
       statusHistory: row.statusHistory.map((e) => ({
         id: e.id,
@@ -333,10 +359,95 @@ export class OrderRepository implements IOrderRepository {
     return mapOrder(row);
   }
 
+  async nextOrderNumber(
+    store: StoreSlug,
+    tx: PrismaTransactionClient,
+  ): Promise<string> {
+    const prefix = STORE_CODE[store];
+    const rows = await tx.$queryRawUnsafe<Array<{ n: bigint }>>(
+      `SELECT nextval('order_number_seq_${prefix.toLowerCase()}') AS n`,
+    );
+    return `${prefix}-${rows[0].n.toString()}`;
+  }
+
+  async issueInvoiceNumber(
+    id: string,
+    tx: PrismaTransactionClient,
+  ): Promise<OrderEntity | null> {
+    // Lock first so two concurrent downloads cannot both draw a number
+    // (a drawn-but-unused sequence value would leave a gap in the series).
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "orders" WHERE "id" = ${id} FOR UPDATE`;
+    if (!locked[0]) return null;
+
+    const current = await tx.order.findUniqueOrThrow({
+      where: { id },
+      select: { store: true, invoiceNumber: true },
+    });
+    if (!current.invoiceNumber) {
+      const prefix = STORE_CODE[fromPrismaStore(current.store)];
+      const rows = await tx.$queryRawUnsafe<Array<{ n: bigint }>>(
+        `SELECT nextval('invoice_number_seq_${prefix.toLowerCase()}') AS n`,
+      );
+      await tx.order.update({
+        where: { id },
+        data: {
+          invoiceNumber: `INV-${prefix}-${rows[0].n.toString().padStart(6, '0')}`,
+          invoicedAt: new Date(),
+        },
+      });
+    }
+
+    const row = await tx.order.findUniqueOrThrow({
+      where: { id },
+      include: { items: true },
+    });
+    return mapOrder(row);
+  }
+
+  async lockById(
+    id: string,
+    tx: PrismaTransactionClient,
+  ): Promise<OrderEntity | null> {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "orders" WHERE "id" = ${id} FOR UPDATE`;
+    if (!locked[0]) return null;
+    return this.findById(id, tx);
+  }
+
+  async findByCheckout(
+    checkoutId: string,
+    tx?: PrismaTransactionClient,
+  ): Promise<OrderEntity[]> {
+    const client = tx ?? prisma;
+    const rows = await client.order.findMany({
+      where: { checkoutId },
+      include: { items: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map(mapOrder);
+  }
+
+  async setPaymentStatus(
+    id: string,
+    from: PaymentStatus[],
+    to: PaymentStatus,
+    tx: PrismaTransactionClient,
+  ): Promise<boolean> {
+    const { count } = await tx.order.updateMany({
+      where: {
+        id,
+        paymentStatus: { in: from as PrismaPaymentStatus[] },
+      },
+      data: { paymentStatus: to as PrismaPaymentStatus },
+    });
+    return count === 1;
+  }
+
   async cancelOrder(
     id: string,
     data: {
-      paymentStatus: PaymentStatus;
+      paymentStatus?: PaymentStatus;
       cancelReason: string;
       cancelledAt: Date;
     },
@@ -348,7 +459,9 @@ export class OrderRepository implements IOrderRepository {
       where: { id, orderStatus: { not: PrismaOrderStatus.CANCELLED } },
       data: {
         orderStatus: PrismaOrderStatus.CANCELLED,
-        paymentStatus: data.paymentStatus as PrismaPaymentStatus,
+        ...(data.paymentStatus
+          ? { paymentStatus: data.paymentStatus as PrismaPaymentStatus }
+          : {}),
         cancelReason: data.cancelReason,
         cancelledAt: data.cancelledAt,
       },

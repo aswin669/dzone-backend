@@ -3,6 +3,9 @@ import type { PaginatedResult, StoreSlug } from '../types/catalog';
 import type {
   InventoryMovementEntity,
   InventoryReason,
+  StockListFilter,
+  StockMismatch,
+  StockRow,
 } from '../types/inventory';
 
 export interface RecordMovementData {
@@ -21,6 +24,8 @@ export interface InventoryMovementFilter {
   productId?: string;
   orderId?: string;
   reason?: InventoryReason;
+  /** Movements of products listed on this storefront. */
+  store?: StoreSlug;
   page: number;
   limit: number;
 }
@@ -77,4 +82,18 @@ export interface IInventoryRepository {
   findMovements(
     filter: InventoryMovementFilter,
   ): Promise<PaginatedResult<InventoryMovementEntity>>;
+  listStock(filter: StockListFilter): Promise<PaginatedResult<StockRow>>;
+  /** What an adjustment would touch; null when the product does not exist. */
+  describeTarget(
+    productId: string,
+    variantId: string | null,
+    tx: PrismaTransactionClient,
+  ): Promise<{ variantCount: number; variantOnProduct: boolean } | null>;
+  /** Products with variants whose stock is not the sum of the variants. */
+  findStockMismatches(store?: StoreSlug): Promise<StockMismatch[]>;
+  /** Locks the product row; returns its stock and variant count. */
+  lockProduct(
+    productId: string,
+    tx: PrismaTransactionClient,
+  ): Promise<{ stock: number; variantCount: number } | null>;
 }

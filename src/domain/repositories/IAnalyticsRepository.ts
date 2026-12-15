@@ -1,6 +1,6 @@
 import type { StoreSlug } from '../types/catalog';
 import type { AnalyticsOverview } from '../types/extras';
-import type { OrderEntity, OrderStatus } from '../types/order';
+import type { OrderEntity, OrderStatus, PaymentStatus } from '../types/order';
 import type { AdminDashboardAnalytics } from '../types/visitor';
 
 export interface IAnalyticsRepository {
@@ -9,8 +9,14 @@ export interface IAnalyticsRepository {
     days: number,
     store?: StoreSlug,
   ): Promise<AdminDashboardAnalytics>;
-  findOrdersForExport(
-    store?: StoreSlug,
-    orderStatus?: OrderStatus,
-  ): Promise<OrderEntity[]>;
+  findOrdersForExport(filter: OrderExportFilter): Promise<OrderEntity[]>;
+}
+
+export interface OrderExportFilter {
+  store?: StoreSlug;
+  orderStatus?: OrderStatus;
+  paymentStatus?: PaymentStatus;
+  /** Inclusive calendar dates, YYYY-MM-DD (UTC). */
+  from?: string;
+  to?: string;
 }

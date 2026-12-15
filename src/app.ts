@@ -42,6 +42,7 @@ import storefrontContactRoutes from './routes/storefront/contact';
 import storefrontCouponsRoutes from './routes/storefront/coupons';
 import storefrontMarketingRoutes from './routes/storefront/marketing';
 import storefrontOrderRoutes from './routes/storefront/orders';
+import storefrontPaymentRoutes from './routes/storefront/payments';
 import storefrontProductRoutes from './routes/storefront/products';
 import storefrontReviewsRoutes from './routes/storefront/reviews';
 import storefrontWishlistRoutes from './routes/storefront/wishlist';
@@ -183,6 +184,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   await fastify.register(storefrontProductRoutes, { prefix: '/api/products' });
   await fastify.register(storefrontOrderRoutes, { prefix: '/api/orders' });
+  await fastify.register(storefrontPaymentRoutes, { prefix: '/api/payments' });
   await fastify.register(storefrontMarketingRoutes, {
     prefix: '/api/marketing',
   });
