@@ -19,7 +19,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from '../../../utils/errors';
-import { runTransaction } from '../../../utils/transaction';
+import { type PrismaTransactionClient, runTransaction } from '../../../utils/transaction';
 import { restockedQtyByItem, restockOrderItem } from '../../storefront/orders/restock';
 
 const round2 = (n: number) => Number(n.toFixed(2));
@@ -50,6 +50,10 @@ export interface RefundServiceDeps {
   inventoryService: IInventoryService;
   gateway: IPaymentGateway;
   auditRepo?: IAuditAndOperationsRepository;
+  /** Reduces or reverses the order's affiliate commission. */
+  affiliate?: {
+    onRefundProcessed(orderId: string, processedTotal: number, tx: PrismaTransactionClient): Promise<void>;
+  };
 }
 
 /**
@@ -302,6 +306,9 @@ export class RefundService {
         processedTotal >= order.total ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
         tx,
       );
+      if (this.deps.affiliate) {
+        await this.deps.affiliate.onRefundProcessed(order.id, processedTotal, tx);
+      }
 
       return processed;
     });

@@ -43,6 +43,9 @@ import storefrontCouponsRoutes from './routes/storefront/coupons';
 import storefrontMarketingRoutes from './routes/storefront/marketing';
 import storefrontOrderRoutes from './routes/storefront/orders';
 import storefrontPaymentRoutes from './routes/storefront/payments';
+import storefrontAffiliateRoutes from './routes/storefront/affiliate/controller';
+import adminAffiliateRoutes from './routes/admin/affiliate/controller';
+import rateLimit from '@fastify/rate-limit';
 import storefrontProductRoutes from './routes/storefront/products';
 import storefrontReviewsRoutes from './routes/storefront/reviews';
 import storefrontWishlistRoutes from './routes/storefront/wishlist';
@@ -100,6 +103,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   registerDi(fastify);
+  // Opt-in per route (config.rateLimit); nothing else is limited.
+  await fastify.register(rateLimit, { global: false });
 
   fastify.setErrorHandler((error, _request, reply) => {
     if (error instanceof AppError) {
@@ -185,6 +190,32 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(storefrontProductRoutes, { prefix: '/api/products' });
   await fastify.register(storefrontOrderRoutes, { prefix: '/api/orders' });
   await fastify.register(storefrontPaymentRoutes, { prefix: '/api/payments' });
+  await fastify.register(storefrontAffiliateRoutes, { prefix: '/api/affiliate' });
+  await fastify.register(adminAffiliateRoutes, { prefix: '/api/admin/affiliate' });
+
+  // Commission approval: PENDING -> APPROVED once the return window after
+  // delivery has passed. Idempotent, so running on several instances is safe.
+  if (process.env.NODE_ENV !== 'test') {
+    const minutes = Number(process.env.AFFILIATE_JOB_INTERVAL_MINUTES ?? 60);
+    if (Number.isFinite(minutes) && minutes > 0) {
+      let timer: NodeJS.Timeout | null = null;
+      const run = () =>
+        fastify.di.affiliateService
+          .approveDue()
+          .then((n) => {
+            if (n > 0) fastify.log.info({ approved: n }, 'affiliate commissions approved');
+          })
+          .catch((err) => fastify.log.error(err, 'affiliate approval job failed'));
+      fastify.addHook('onReady', async () => {
+        void run();
+        timer = setInterval(run, minutes * 60_000);
+        timer.unref();
+      });
+      fastify.addHook('onClose', async () => {
+        if (timer) clearInterval(timer);
+      });
+    }
+  }
   await fastify.register(storefrontMarketingRoutes, {
     prefix: '/api/marketing',
   });

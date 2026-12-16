@@ -57,5 +57,12 @@ export const placeOrderBodySchema = z.object({
   shippingAddress: shippingAddressSchema,
   paymentMethod: z.enum(['COD', 'ONLINE']),
   couponCode: z.string().trim().max(50).nullable().optional(),
+  affiliate: z
+    .object({
+      code: z.string().trim().min(1).max(40),
+      clickId: z.string().trim().max(40).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   items: z.array(placeOrderItemSchema).min(1, 'Cart is empty'),
 });

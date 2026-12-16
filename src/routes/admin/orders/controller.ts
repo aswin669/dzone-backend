@@ -101,10 +101,13 @@ const adminOrdersController: FastifyPluginAsync = async (fastify) => {
         throw new BadRequestError('Invalid order ID', params.error.flatten());
       }
 
-      const order = await fastify.di.orderService.getAdminOrderDetail(
-        params.data.id,
-      );
-      return reply.status(200).send({ status: 'success', data: order });
+      const [order, affiliate] = await Promise.all([
+        fastify.di.orderService.getAdminOrderDetail(params.data.id),
+        fastify.di.affiliateService.orderAffiliate(params.data.id),
+      ]);
+      return reply
+        .status(200)
+        .send({ status: 'success', data: { ...order, affiliate } });
     },
   );
 

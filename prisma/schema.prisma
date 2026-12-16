@@ -311,11 +311,12 @@ model Order {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  items              OrderItem[]
-  refunds            Refund[]
-  statusHistory      OrderStatusEvent[]
-  couponRedemption   CouponRedemption?
-  inventoryMovements InventoryMovement[]
+  items               OrderItem[]
+  refunds             Refund[]
+  statusHistory       OrderStatusEvent[]
+  couponRedemption    CouponRedemption?
+  inventoryMovements  InventoryMovement[]
+  affiliateCommission AffiliateCommission?
 
   @@index([checkoutId])
   @@index([couponId])
@@ -343,24 +344,32 @@ model OrderItem {
 }
 
 model Coupon {
-  id          String     @id @default(cuid())
-  code        String     @unique
-  store       StoreType?
-  type        CouponType
-  value       Decimal    @db.Decimal(12, 2)
-  minOrder    Decimal    @default(0) @db.Decimal(12, 2)
-  maxDiscount Decimal?   @db.Decimal(12, 2)
-  usageLimit  Int?
-  usedCount   Int        @default(0)
-  expiryDate  DateTime
-  isActive    Boolean    @default(true)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id                 String      @id @default(cuid())
+  code               String      @unique
+  store              StoreType?
+  type               CouponType
+  value              Decimal     @db.Decimal(12, 2)
+  minOrder           Decimal     @default(0) @db.Decimal(12, 2)
+  maxDiscount        Decimal?    @db.Decimal(12, 2)
+  usageLimit         Int?
+  usedCount          Int         @default(0)
+  expiryDate         DateTime
+  isActive           Boolean     @default(true)
+  /// The influencer credited when this coupon is used.
+  influencerId       String?
+  influencer         Influencer? @relation(fields: [influencerId], references: [id], onDelete: SetNull)
+  /// Deactivated because its influencer stopped being ACTIVE. Reactivating
+  /// the influencer reactivates only these coupons.
+  pausedByInfluencer Boolean     @default(false)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
 
   orders      Order[]
   redemptions CouponRedemption[]
+  commissions AffiliateCommission[]
 
   @@index([store, isActive])
+  @@index([influencerId])
   @@map("coupons")
 }
 
@@ -554,13 +563,16 @@ model AdminUser {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  auditLogs          AdminAuditLog[]
-  loginHistory       AdminLoginHistory[]
-  refreshTokens      RefreshToken[]
-  orderStatusEvents  OrderStatusEvent[]
-  inventoryMovements InventoryMovement[]
-  refundsRequested   Refund[]            @relation("RefundRequestedBy")
-  refundsProcessed   Refund[]            @relation("RefundProcessedBy")
+  auditLogs           AdminAuditLog[]
+  loginHistory        AdminLoginHistory[]
+  refreshTokens       RefreshToken[]
+  orderStatusEvents   OrderStatusEvent[]
+  inventoryMovements  InventoryMovement[]
+  refundsRequested    Refund[]              @relation("RefundRequestedBy")
+  refundsProcessed    Refund[]              @relation("RefundProcessedBy")
+  influencersCreated  Influencer[]
+  commissionsApproved AffiliateCommission[]
+  payoutsCreated      AffiliatePayout[]
 
   @@index([roleId, status])
   @@map("admin_users")
@@ -738,4 +750,184 @@ model AdminNotification {
 
   @@index([store, isRead, createdAt])
   @@map("admin_notifications")
+}
+
+// ---------------------------------------------------------------------------
+// Affiliate core (Phase 4)
+// ---------------------------------------------------------------------------
+
+enum InfluencerStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum SocialPlatform {
+  INSTAGRAM
+  YOUTUBE
+  FACEBOOK
+  TIKTOK
+  X
+  WEBSITE
+  OTHER
+}
+
+enum AffiliateSource {
+  LINK
+  COUPON
+}
+
+enum CommissionStatus {
+  PENDING
+  APPROVED
+  PAID
+  REVERSED
+}
+
+enum PayoutStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum PayoutMethod {
+  UPI
+  BANK_TRANSFER
+  OTHER
+}
+
+/// A partner who earns commission on orders they refer, by link or coupon.
+/// Only ACTIVE influencers are tracked or credited.
+model Influencer {
+  id              String           @id @default(cuid())
+  name            String
+  /// Stored lowercase; one influencer per email.
+  email           String           @unique
+  phone           String?
+  avatar          String?
+  city            String?
+  country         String?
+  niche           String?
+  notes           String?
+  /// Used in referral links (?ref=CODE). Stored uppercase.
+  referralCode    String           @unique
+  commissionRate  Decimal          @db.Decimal(5, 2)
+  cookieDays      Int              @default(30)
+  status          InfluencerStatus @default(ACTIVE)
+  statusReason    String?
+  statusChangedAt DateTime?
+  createdById     String?
+  createdBy       AdminUser?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  socialProfiles InfluencerSocialProfile[]
+  coupons        Coupon[]
+  clicks         AffiliateClick[]
+  commissions    AffiliateCommission[]
+  payouts        AffiliatePayout[]
+
+  @@index([status])
+  @@map("influencers")
+}
+
+model InfluencerSocialProfile {
+  id           String         @id @default(cuid())
+  influencerId String
+  influencer   Influencer     @relation(fields: [influencerId], references: [id], onDelete: Cascade)
+  platform     SocialPlatform
+  url          String
+  handle       String?
+  followers    Int?
+  createdAt    DateTime       @default(now())
+
+  @@index([influencerId])
+  @@map("influencer_social_profiles")
+}
+
+/// One visit through a referral link. Repeat visits by the same visitor within
+/// a short window reuse the existing click.
+model AffiliateClick {
+  id           String     @id @default(cuid())
+  influencerId String
+  influencer   Influencer @relation(fields: [influencerId], references: [id], onDelete: Cascade)
+  store        StoreType
+  landingPath  String?
+  visitorId    String
+  ipHash       String?
+  userAgent    String?
+  referrer     String?
+  createdAt    DateTime   @default(now())
+
+  commissions AffiliateCommission[]
+
+  @@index([influencerId, createdAt])
+  @@index([visitorId, influencerId, createdAt])
+  @@map("affiliate_clicks")
+}
+
+/// The attribution of one order to one influencer, and the commission on it.
+/// PENDING until the order is delivered and the return window has passed,
+/// then APPROVED (payable), then PAID by a payout. Cancelling or fully
+/// refunding the order reverses it; a partial refund reduces it.
+model AffiliateCommission {
+  id             String           @id @default(cuid())
+  orderId        String           @unique
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  influencerId   String
+  influencer     Influencer       @relation(fields: [influencerId], references: [id], onDelete: Restrict)
+  store          StoreType
+  source         AffiliateSource
+  clickId        String?
+  click          AffiliateClick?  @relation(fields: [clickId], references: [id], onDelete: SetNull)
+  couponId       String?
+  coupon         Coupon?          @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  /// Order total at checkout, for the pro-rata refund adjustment.
+  orderTotal     Decimal          @db.Decimal(12, 2)
+  /// Subtotal after discount, excluding shipping.
+  baseAmount     Decimal          @db.Decimal(12, 2)
+  rate           Decimal          @db.Decimal(5, 2)
+  refundedAmount Decimal          @default(0) @db.Decimal(12, 2)
+  amount         Decimal          @db.Decimal(12, 2)
+  status         CommissionStatus @default(PENDING)
+  /// Set when the order is delivered: delivery + return window.
+  lockUntil      DateTime?
+  approvedAt     DateTime?
+  approvedById   String?
+  approvedBy     AdminUser?       @relation(fields: [approvedById], references: [id], onDelete: SetNull)
+  reversedAt     DateTime?
+  reversedReason String?
+  payoutId       String?
+  payout         AffiliatePayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  paidAt         DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([influencerId, status])
+  @@index([status, lockUntil])
+  @@index([payoutId])
+  @@map("affiliate_commissions")
+}
+
+model AffiliatePayout {
+  id             String       @id @default(cuid())
+  /// PAY-000001, from a sequence.
+  reference      String       @unique
+  influencerId   String
+  influencer     Influencer   @relation(fields: [influencerId], references: [id], onDelete: Restrict)
+  amount         Decimal      @db.Decimal(12, 2)
+  method         PayoutMethod
+  transactionRef String?
+  notes          String?
+  status         PayoutStatus @default(PENDING)
+  paidAt         DateTime?
+  createdById    String?
+  createdBy      AdminUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  commissions AffiliateCommission[]
+
+  @@index([influencerId, status])
+  @@map("affiliate_payouts")
 }

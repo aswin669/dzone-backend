@@ -1,3 +1,9 @@
+import type { IAffiliateRepository } from '../domain/repositories/IAffiliateRepository';
+import {
+  AffiliateService,
+  affiliateConfigFromEnv,
+} from '../routes/admin/affiliate/service';
+import { AffiliateRepository } from './repositories/affiliate';
 import path from 'path';
 
 import type { FastifyInstance } from 'fastify';
@@ -137,6 +143,8 @@ export interface DiContainer {
   paymentGateway: IPaymentGateway;
   refundService: RefundService;
   paymentService: PaymentService;
+  affiliateRepo: IAffiliateRepository;
+  affiliateService: AffiliateService;
 }
 
 declare module 'fastify' {
@@ -167,6 +175,12 @@ export function registerDi(fastify: FastifyInstance): void {
   const inventoryRepo = new InventoryRepository();
   const refundRepo = new RefundRepository();
   const paymentRepo = new PaymentRepository();
+  const affiliateRepo = new AffiliateRepository();
+  const affiliateService = new AffiliateService(
+    affiliateRepo,
+    affiliateConfigFromEnv(process.env),
+    auditRepo,
+  );
   const paymentGateway: IPaymentGateway = new RazorpayGateway(
     razorpayConfigFromEnv(process.env),
   );
@@ -240,6 +254,7 @@ export function registerDi(fastify: FastifyInstance): void {
     refundRepo,
     cartRepo,
     auditRepo,
+    affiliate: affiliateService,
   });
   const refundService = new RefundService({
     orderRepo,
@@ -249,6 +264,7 @@ export function registerDi(fastify: FastifyInstance): void {
     inventoryService,
     gateway: paymentGateway,
     auditRepo,
+    affiliate: affiliateService,
   });
   const paymentService = new PaymentService({
     orderRepo,
@@ -311,5 +327,7 @@ export function registerDi(fastify: FastifyInstance): void {
     paymentGateway,
     refundService,
     paymentService,
+    affiliateRepo,
+    affiliateService,
   });
 }

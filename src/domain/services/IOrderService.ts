@@ -1,3 +1,4 @@
+import type { AffiliateReferralInput } from '../types/affiliate';
 import type { PaginatedResult, StoreSlug } from '../types/catalog';
 import type {
   AdminOrderDetail,
@@ -27,6 +28,8 @@ export interface PlaceOrderInput {
   shippingAddress: ShippingAddress;
   paymentMethod: PaymentMethod;
   couponCode?: string | null;
+  /** Referral captured from ?ref=CODE on any storefront. */
+  affiliate?: AffiliateReferralInput | null;
   items: PlaceOrderItemInput[];
 }
 

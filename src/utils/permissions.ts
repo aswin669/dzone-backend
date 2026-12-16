@@ -30,6 +30,9 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
   { key: 'customers.write', group: 'Sales', label: 'Edit customers' },
   { key: 'marketing.read', group: 'Marketing', label: 'View coupons, banners, deals and flash sales' },
   { key: 'marketing.write', group: 'Marketing', label: 'Manage coupons, banners, deals and flash sales' },
+  { key: 'influencers.read', group: 'Influencers', label: 'View influencers, referrals, commissions and payouts' },
+  { key: 'influencers.write', group: 'Influencers', label: 'Manage influencers, their coupons and commissions' },
+  { key: 'affiliate.payouts', group: 'Influencers', label: 'Create and settle influencer payouts' },
   { key: 'settings.write', group: 'Configuration', label: 'Change store settings' },
   { key: 'admins.manage', group: 'Configuration', label: 'Manage admin users and roles' },
   { key: 'audit.read', group: 'Configuration', label: 'View audit log and login history' },
@@ -42,6 +45,7 @@ const LEGACY_MODULE_GRANTS: Record<string, readonly string[]> = {
   customers: ['customers'],
   marketing: ['marketing'],
   reviews_moderate: ['reviews'],
+  influencers: ['influencers', 'affiliate'],
 };
 
 const CATALOG_KEYS = new Set(PERMISSION_CATALOG.map((p) => p.key));

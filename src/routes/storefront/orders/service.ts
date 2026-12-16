@@ -46,7 +46,20 @@ import {
   type PrismaTransactionClient,
   runTransaction,
 } from '../../../utils/transaction';
+import type { AttributableOrder } from '../../admin/affiliate/service';
 import { restockedQtyByItem, restockOrderItem } from './restock';
+
+/** The affiliate hooks checkout and the order lifecycle call, in their transaction. */
+export interface OrderAffiliateHooks {
+  assertCouponUsable(couponId: string, tx: PrismaTransactionClient): Promise<void>;
+  attributeOrders(
+    orders: AttributableOrder[],
+    ctx: { customerEmail: string; referral?: PlaceOrderInput['affiliate'] },
+    tx: PrismaTransactionClient,
+  ): Promise<void>;
+  onOrderCancelled(orderId: string, reason: string, tx: PrismaTransactionClient): Promise<void>;
+  onOrderDelivered(orderId: string, deliveredAt: Date, tx: PrismaTransactionClient): Promise<void>;
+}
 
 const STORE_LABELS: Record<StoreSlug, string> = {
   'd-zone': 'D-Zone',
@@ -88,6 +101,7 @@ export interface OrderServiceDeps {
   refundRepo: IRefundRepository;
   cartRepo?: ICartRepository;
   auditRepo?: IAuditAndOperationsRepository;
+  affiliate?: OrderAffiliateHooks;
 }
 
 const round2 = (n: number) => Number(n.toFixed(2));
@@ -101,6 +115,7 @@ export class OrderService implements IOrderService {
   private readonly refundRepo: IRefundRepository;
   private readonly cartRepo?: ICartRepository;
   private readonly auditRepo?: IAuditAndOperationsRepository;
+  private readonly affiliate?: OrderAffiliateHooks;
 
   constructor(deps: OrderServiceDeps) {
     this.orderRepo = deps.orderRepo;
@@ -111,6 +126,7 @@ export class OrderService implements IOrderService {
     this.refundRepo = deps.refundRepo;
     this.cartRepo = deps.cartRepo;
     this.auditRepo = deps.auditRepo;
+    this.affiliate = deps.affiliate;
   }
 
   async placeOrder(
@@ -183,6 +199,7 @@ export class OrderService implements IOrderService {
       // 3. Create one order per storefront, then take stock for its lines.
       const checkoutId = `CHK-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
       const orders: OrderEntity[] = [];
+      const attributable: AttributableOrder[] = [];
 
       for (const group of groups) {
         const couponApplied =
@@ -267,6 +284,22 @@ export class OrderService implements IOrderService {
         }
 
         orders.push(order);
+        attributable.push({
+          id: order.id,
+          store: group.store,
+          subtotal: group.subtotal,
+          discount: group.discount,
+          total,
+          couponId: couponApplied ? coupon.id : null,
+        });
+      }
+
+      if (this.affiliate) {
+        await this.affiliate.attributeOrders(
+          attributable,
+          { customerEmail: input.customerEmail, referral: input.affiliate },
+          tx,
+        );
       }
 
       if (this.cartRepo && (userId || guestCartId)) {
@@ -445,6 +478,14 @@ export class OrderService implements IOrderService {
 
     return runTransaction(async (tx) => {
       const updated = await this.orderRepo.updateStatus(id, tracking, tx);
+      if (
+        nextStatus === 'DELIVERED' &&
+        existing.orderStatus !== 'DELIVERED' &&
+        this.affiliate
+      ) {
+        // The commission's return window starts at delivery.
+        await this.affiliate.onOrderDelivered(id, new Date(), tx);
+      }
       if (nextStatus !== undefined && nextStatus !== existing.orderStatus) {
         await this.orderRepo.addStatusEvent(
           {
@@ -510,6 +551,7 @@ export class OrderService implements IOrderService {
 
     const coupon = await this.couponRepo.findByCode(code, tx);
     assertCouponUsable(coupon);
+    if (this.affiliate) await this.affiliate.assertCouponUsable(coupon.id, tx);
 
     const eligible = groups.filter((g) =>
       couponAppliesToStore(coupon, g.store),
@@ -577,6 +619,10 @@ export class OrderService implements IOrderService {
     );
     if (!cancelled) {
       throw new ConflictError('Order is already cancelled');
+    }
+
+    if (this.affiliate) {
+      await this.affiliate.onOrderCancelled(order.id, opts.reason, tx);
     }
 
     const refunds = await this.refundRepo.findByOrder(order.id, tx);
