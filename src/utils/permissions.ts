@@ -33,6 +33,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = [
   { key: 'influencers.read', group: 'Influencers', label: 'View influencers, referrals, commissions and payouts' },
   { key: 'influencers.write', group: 'Influencers', label: 'Manage influencers, their coupons and commissions' },
   { key: 'affiliate.payouts', group: 'Influencers', label: 'Create and settle influencer payouts' },
+  { key: 'influencers.applications.review', group: 'Influencers', label: 'Review partner applications, request information and add notes' },
+  { key: 'influencers.applications.decide', group: 'Influencers', label: 'Approve or reject partner applications' },
   { key: 'settings.write', group: 'Configuration', label: 'Change store settings' },
   { key: 'admins.manage', group: 'Configuration', label: 'Manage admin users and roles' },
   { key: 'audit.read', group: 'Configuration', label: 'View audit log and login history' },

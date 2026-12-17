@@ -168,7 +168,53 @@ export interface CouponInfluencerLink {
   status: InfluencerStatus;
 }
 
+export interface InfluencerFromApplicationData {
+  applicationId: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  avatar: string | null;
+  city: string | null;
+  country: string | null;
+  niche: string | null;
+  /** Wanted code; when taken or absent a free one is derived from `baseCode`. */
+  referralCode: string | null;
+  baseCode: string;
+  commissionRate: number;
+  cookieDays: number;
+  socialProfiles: SocialProfile[];
+  createdById: string | null;
+  coupon?: {
+    code: string;
+    store: StoreSlug | null;
+    type: CouponType;
+    value: number;
+    minOrder: number;
+    maxDiscount: number | null;
+    usageLimit: number | null;
+    expiryDate: Date;
+  } | null;
+}
+
+export interface InfluencerFromApplicationResult {
+  influencerId: string;
+  referralCode: string;
+  /** False when an influencer with this email already existed and was linked. */
+  created: boolean;
+  couponId: string | null;
+}
+
 export interface IAffiliateRepository {
+  /**
+   * Inside the approval transaction: creates the influencer (or links and
+   * reactivates the existing one with the same email), copies social
+   * profiles and optionally creates their coupon.
+   */
+  upsertFromApplication(
+    data: InfluencerFromApplicationData,
+    tx: PrismaTransactionClient,
+  ): Promise<InfluencerFromApplicationResult>;
+
   // Influencers
   listInfluencers(filter: InfluencerListFilter): Promise<PaginatedResult<InfluencerWithStats>>;
   findInfluencerById(id: string, tx?: PrismaTransactionClient): Promise<InfluencerEntity | null>;

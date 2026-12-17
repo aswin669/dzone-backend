@@ -25,27 +25,32 @@ export class LocalMediaStorageService implements IMediaStorageService {
   ) {}
 
   async upload(input: UploadMediaInput): Promise<UploadedMediaResult> {
-    const ext = ALLOWED_MIME_TYPES.get(input.mimeType);
+    const ext =
+      input.allowDocuments && input.mimeType === 'application/pdf'
+        ? '.pdf'
+        : ALLOWED_MIME_TYPES.get(input.mimeType);
     if (!ext) {
       throw new BadRequestError(
         `Unsupported file type: ${input.mimeType}. Allowed: jpeg, png, webp, gif, svg, avif.`,
       );
     }
 
-    await fs.mkdir(this.uploadDir, { recursive: true });
+    const sub = input.folder ? input.folder.replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    const dir = sub ? path.join(this.uploadDir, sub) : this.uploadDir;
+    await fs.mkdir(dir, { recursive: true });
 
     const safeStem = path
       .basename(input.filename, path.extname(input.filename))
       .replace(/[^a-zA-Z0-9_-]/g, '-')
       .slice(0, 40);
     const uniqueName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safeStem || 'image'}${ext}`;
-    const targetPath = path.join(this.uploadDir, uniqueName);
+    const targetPath = path.join(dir, uniqueName);
 
     await fs.writeFile(targetPath, input.buffer);
 
     const base = this.publicBaseUrl.replace(/\/+$/, '');
     return {
-      url: `${base}/uploads/${uniqueName}`,
+      url: `${base}/uploads/${sub ? `${sub}/` : ''}${uniqueName}`,
       filename: uniqueName,
       mimeType: input.mimeType,
       size: input.buffer.length,

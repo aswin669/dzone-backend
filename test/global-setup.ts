@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 
 /**
  * Objects `db push` cannot create because the Prisma schema does not
- * describe them (sequences). Taken from the migrations themselves so the
+ * describe them (sequences, partial unique indexes). Taken from the migrations themselves so the
  * test database cannot drift from production.
  */
 function migrationOnlyStatements(): string {
@@ -17,8 +17,18 @@ function migrationOnlyStatements(): string {
     .flatMap((name) =>
       fs
         .readFileSync(path.join(dir, name, 'migration.sql'), 'utf8')
-        .split('\n')
-        .filter((line) => /^CREATE SEQUENCE IF NOT EXISTS /.test(line)),
+        .split(';')
+        .map((stmt) =>
+          stmt
+            .split('\n')
+            .filter((line) => !line.trim().startsWith('--'))
+            .join('\n')
+            .trim(),
+        )
+        .filter((stmt) =>
+          /^CREATE (SEQUENCE|UNIQUE INDEX) IF NOT EXISTS /.test(stmt),
+        )
+        .map((stmt) => `${stmt};`),
     )
     .join('\n');
 }

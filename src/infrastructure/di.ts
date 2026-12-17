@@ -4,6 +4,11 @@ import {
   affiliateConfigFromEnv,
 } from '../routes/admin/affiliate/service';
 import { AffiliateRepository } from './repositories/affiliate';
+import type { IInfluencerApplicationRepository } from '../domain/repositories/IInfluencerApplicationRepository';
+import { InfluencerApplicationRepository } from './repositories/influencerApplication';
+import { InfluencerApplicationService } from '../routes/admin/influencerApplications/service';
+import { EmailOutbox } from '../services/email/EmailOutbox';
+import { TurnstileVerifier } from '../services/TurnstileVerifier';
 import path from 'path';
 
 import type { FastifyInstance } from 'fastify';
@@ -145,6 +150,9 @@ export interface DiContainer {
   paymentService: PaymentService;
   affiliateRepo: IAffiliateRepository;
   affiliateService: AffiliateService;
+  emailOutbox: EmailOutbox;
+  influencerApplicationRepo: IInfluencerApplicationRepository;
+  influencerApplicationService: InfluencerApplicationService;
 }
 
 declare module 'fastify' {
@@ -176,11 +184,6 @@ export function registerDi(fastify: FastifyInstance): void {
   const refundRepo = new RefundRepository();
   const paymentRepo = new PaymentRepository();
   const affiliateRepo = new AffiliateRepository();
-  const affiliateService = new AffiliateService(
-    affiliateRepo,
-    affiliateConfigFromEnv(process.env),
-    auditRepo,
-  );
   const paymentGateway: IPaymentGateway = new RazorpayGateway(
     razorpayConfigFromEnv(process.env),
   );
@@ -220,6 +223,24 @@ export function registerDi(fastify: FastifyInstance): void {
         }
       : null,
   );
+
+  const emailOutbox = new EmailOutbox(emailService);
+  const affiliateConfig = affiliateConfigFromEnv(process.env);
+  const affiliateService = new AffiliateService(affiliateRepo, affiliateConfig, auditRepo, emailOutbox);
+  const influencerApplicationRepo = new InfluencerApplicationRepository();
+  const influencerApplicationService = new InfluencerApplicationService({
+    repo: influencerApplicationRepo,
+    affiliateRepo,
+    settingsRepo: storeSettingsRepo,
+    media: mediaStorageService,
+    outbox: emailOutbox,
+    captcha: new TurnstileVerifier(
+      process.env.NODE_ENV === 'test' ? null : process.env.TURNSTILE_SECRET_KEY || null,
+    ),
+    auditRepo,
+    siteUrl: process.env.PARTNER_SITE_URL || process.env.FRONTEND_URL || 'http://localhost:3000',
+    ipSalt: affiliateConfig.ipSalt,
+  });
 
   const adminRbacService = new AdminRbacService(
     adminRbacRepo,
@@ -329,5 +350,8 @@ export function registerDi(fastify: FastifyInstance): void {
     paymentService,
     affiliateRepo,
     affiliateService,
+    emailOutbox,
+    influencerApplicationRepo,
+    influencerApplicationService,
   });
 }

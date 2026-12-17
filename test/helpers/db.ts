@@ -1,6 +1,13 @@
 import { prisma } from '../../src/infrastructure/prisma';
 
 export async function resetDatabase(): Promise<void> {
+  await prisma.emailLog.deleteMany();
+  await prisma.applicationUpload.deleteMany();
+  await prisma.influencerApplicationNote.deleteMany();
+  await prisma.influencerApplicationEvent.deleteMany();
+  await prisma.applicationSocialProfile.deleteMany();
+  await prisma.influencer.updateMany({ data: { applicationId: null } });
+  await prisma.influencerApplication.deleteMany();
   await prisma.affiliateCommission.deleteMany();
   await prisma.affiliatePayout.deleteMany();
   await prisma.affiliateClick.deleteMany();

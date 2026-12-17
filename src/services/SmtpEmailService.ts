@@ -36,6 +36,10 @@ export class SmtpEmailService implements IEmailService {
     }
   }
 
+  isConfigured(): boolean {
+    return this.transporter !== null;
+  }
+
   async sendMail(input: SendMailInput): Promise<void> {
     if (!this.transporter) {
       return;

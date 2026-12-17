@@ -25,14 +25,16 @@ export class CloudinaryMediaStorageService implements IMediaStorageService {
   ) {}
 
   async upload(input: UploadMediaInput): Promise<UploadedMediaResult> {
-    if (!ALLOWED_MIME_TYPES.has(input.mimeType)) {
+    const isPdf = input.allowDocuments === true && input.mimeType === 'application/pdf';
+    if (!isPdf && !ALLOWED_MIME_TYPES.has(input.mimeType)) {
       throw new BadRequestError(
         `Unsupported file type: ${input.mimeType}. Allowed: jpeg, png, webp, gif, svg, avif.`,
       );
     }
 
     const timestamp = Math.floor(Date.now() / 1000);
-    const paramsToSign = `folder=${this.folder}&timestamp=${timestamp}${this.apiSecret}`;
+    const folder = input.folder ? `${this.folder}/${input.folder}` : this.folder;
+    const paramsToSign = `folder=${folder}&timestamp=${timestamp}${this.apiSecret}`;
     const signature = crypto
       .createHash('sha1')
       .update(paramsToSign)
@@ -45,10 +47,11 @@ export class CloudinaryMediaStorageService implements IMediaStorageService {
     form.append('file', blob, input.filename);
     form.append('api_key', this.apiKey);
     form.append('timestamp', String(timestamp));
-    form.append('folder', this.folder);
+    form.append('folder', folder);
     form.append('signature', signature);
 
-    const endpoint = `https://api.cloudinary.com/v1_1/${this.cloudName}/image/upload`;
+    // PDFs are stored as raw files so they download as documents.
+    const endpoint = `https://api.cloudinary.com/v1_1/${this.cloudName}/${isPdf ? 'raw' : 'image'}/upload`;
     const response = await fetch(endpoint, {
       method: 'POST',
       body: form,

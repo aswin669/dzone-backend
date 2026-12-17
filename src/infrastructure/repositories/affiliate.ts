@@ -13,6 +13,8 @@ import type {
   CreatePayoutData,
   DateRange,
   IAffiliateRepository,
+  InfluencerFromApplicationData,
+  InfluencerFromApplicationResult,
   InfluencerCouponFilter,
   InfluencerListFilter,
   InfluencerWriteData,
@@ -206,6 +208,115 @@ const emptyStats = (): InfluencerStats => ({
 const round2 = (n: number) => Number(n.toFixed(2));
 
 export class AffiliateRepository implements IAffiliateRepository {
+  async upsertFromApplication(
+    data: InfluencerFromApplicationData,
+    tx: PrismaTransactionClient,
+  ): Promise<InfluencerFromApplicationResult> {
+    const email = data.email.trim().toLowerCase();
+    const existing = await tx.influencer.findUnique({
+      where: { email },
+      include: { socialProfiles: { select: { url: true } } },
+    });
+
+    let influencerId: string;
+    let referralCode: string;
+    let created = false;
+
+    if (existing) {
+      // Same person re-approved (for example after a suspension): link the
+      // application, reactivate, and keep their code so old links still work.
+      influencerId = existing.id;
+      referralCode = existing.referralCode;
+      await tx.influencer.update({
+        where: { id: existing.id },
+        data: {
+          applicationId: existing.applicationId ?? data.applicationId,
+          commissionRate: data.commissionRate,
+          cookieDays: data.cookieDays,
+          status: 'ACTIVE',
+          statusReason: null,
+          statusChangedAt: existing.status === 'ACTIVE' ? existing.statusChangedAt : new Date(),
+        },
+      });
+      if (existing.status !== 'ACTIVE') {
+        await this.resumeCoupons(existing.id, tx);
+      }
+      const known = new Set(existing.socialProfiles.map((p) => p.url.toLowerCase()));
+      const extra = data.socialProfiles.filter((p) => !known.has(p.url.toLowerCase()));
+      if (extra.length) {
+        await tx.influencerSocialProfile.createMany({
+          data: profileRows(extra).map((p) => ({ ...p, influencerId: existing.id })),
+        });
+      }
+    } else {
+      referralCode = await this.freeReferralCode(data.referralCode, data.baseCode, tx);
+      const row = await tx.influencer.create({
+        data: {
+          applicationId: data.applicationId,
+          name: data.name,
+          email,
+          phone: data.phone,
+          avatar: data.avatar,
+          city: data.city,
+          country: data.country,
+          niche: data.niche,
+          referralCode,
+          commissionRate: data.commissionRate,
+          cookieDays: data.cookieDays,
+          createdById: data.createdById,
+          socialProfiles: { create: profileRows(data.socialProfiles) },
+        },
+        select: { id: true },
+      });
+      influencerId = row.id;
+      created = true;
+    }
+
+    let couponId: string | null = null;
+    if (data.coupon) {
+      const coupon = await tx.coupon.create({
+        data: {
+          code: data.coupon.code.trim().toUpperCase(),
+          store: data.coupon.store ? toPrismaStore(data.coupon.store) : null,
+          type: data.coupon.type,
+          value: data.coupon.value,
+          minOrder: data.coupon.minOrder,
+          maxDiscount: data.coupon.maxDiscount,
+          usageLimit: data.coupon.usageLimit,
+          expiryDate: data.coupon.expiryDate,
+          isActive: true,
+          influencerId,
+        },
+        select: { id: true },
+      });
+      couponId = coupon.id;
+    }
+
+    return { influencerId, referralCode, created, couponId };
+  }
+
+  /** The wanted code if free (409-worthy conflicts are the caller's), else base, base2, base3... */
+  private async freeReferralCode(
+    wanted: string | null,
+    base: string,
+    tx: PrismaTransactionClient,
+  ): Promise<string> {
+    const taken = async (code: string) =>
+      Boolean(await tx.influencer.findUnique({ where: { referralCode: code }, select: { id: true } }));
+    if (wanted) {
+      const code = wanted.trim().toUpperCase();
+      if (await taken(code)) {
+        throw Object.assign(new Error(`Referral code ${code} is already in use`), { code: 'REFERRAL_CODE_TAKEN' });
+      }
+      return code;
+    }
+    if (!(await taken(base))) return base;
+    for (let i = 2; i < 100; i += 1) {
+      if (!(await taken(`${base}${i}`))) return `${base}${i}`;
+    }
+    return `${base}${Date.now().toString(36).toUpperCase()}`;
+  }
+
   // -------------------------------------------------------------------------
   // Influencers
   // -------------------------------------------------------------------------

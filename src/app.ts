@@ -45,6 +45,8 @@ import storefrontOrderRoutes from './routes/storefront/orders';
 import storefrontPaymentRoutes from './routes/storefront/payments';
 import storefrontAffiliateRoutes from './routes/storefront/affiliate/controller';
 import adminAffiliateRoutes from './routes/admin/affiliate/controller';
+import storefrontApplicationsRoutes from './routes/storefront/affiliate/applications';
+import adminInfluencerApplicationsRoutes from './routes/admin/influencerApplications/controller';
 import rateLimit from '@fastify/rate-limit';
 import storefrontProductRoutes from './routes/storefront/products';
 import storefrontReviewsRoutes from './routes/storefront/reviews';
@@ -104,7 +106,14 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   registerDi(fastify);
   // Opt-in per route (config.rateLimit); nothing else is limited.
-  await fastify.register(rateLimit, { global: false });
+  // Under test every request comes from one IP, so limits apply only to
+  // requests that opt in with `x-test-rate-limit: on`.
+  await fastify.register(rateLimit, {
+    global: false,
+    ...(process.env.NODE_ENV === 'test'
+      ? { allowList: (req: { headers: Record<string, unknown> }) => req.headers['x-test-rate-limit'] !== 'on' }
+      : {}),
+  });
 
   fastify.setErrorHandler((error, _request, reply) => {
     if (error instanceof AppError) {
@@ -192,6 +201,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(storefrontPaymentRoutes, { prefix: '/api/payments' });
   await fastify.register(storefrontAffiliateRoutes, { prefix: '/api/affiliate' });
   await fastify.register(adminAffiliateRoutes, { prefix: '/api/admin/affiliate' });
+  await fastify.register(storefrontApplicationsRoutes, { prefix: '/api/affiliate' });
+  await fastify.register(adminInfluencerApplicationsRoutes, {
+    prefix: '/api/admin/influencer-applications',
+  });
 
   // Commission approval: PENDING -> APPROVED once the return window after
   // delivery has passed. Idempotent, so running on several instances is safe.
@@ -208,6 +221,29 @@ export async function buildApp(): Promise<FastifyInstance> {
           .catch((err) => fastify.log.error(err, 'affiliate approval job failed'));
       fastify.addHook('onReady', async () => {
         void run();
+        timer = setInterval(run, minutes * 60_000);
+        timer.unref();
+      });
+      fastify.addHook('onClose', async () => {
+        if (timer) clearInterval(timer);
+      });
+    }
+  }
+
+  // Email outbox: resend mail that failed or was queued but not sent (e.g.
+  // the process stopped between commit and send). Gives up after 5 attempts.
+  if (process.env.NODE_ENV !== 'test') {
+    const minutes = Number(process.env.EMAIL_RETRY_INTERVAL_MINUTES ?? 10);
+    if (Number.isFinite(minutes) && minutes > 0) {
+      let timer: NodeJS.Timeout | null = null;
+      const run = () =>
+        fastify.di.emailOutbox
+          .retryDue()
+          .then((n) => {
+            if (n > 0) fastify.log.info({ retried: n }, 'email outbox retried');
+          })
+          .catch((err) => fastify.log.error(err, 'email outbox retry failed'));
+      fastify.addHook('onReady', async () => {
         timer = setInterval(run, minutes * 60_000);
         timer.unref();
       });

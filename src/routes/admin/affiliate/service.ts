@@ -27,6 +27,8 @@ import type {
 } from '../../../domain/types/affiliate';
 import type { PaginatedResult, StoreSlug } from '../../../domain/types/catalog';
 import type { CouponType } from '../../../domain/types/marketing';
+import type { EmailOutbox } from '../../../services/email/EmailOutbox';
+import { influencerSuspendedEmail } from '../../../services/email/templates';
 import {
   BadRequestError,
   ConflictError,
@@ -142,6 +144,7 @@ export class AffiliateService {
     private readonly repo: IAffiliateRepository,
     private readonly config: AffiliateConfig,
     private readonly auditRepo?: IAuditAndOperationsRepository,
+    private readonly outbox?: EmailOutbox,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -420,6 +423,17 @@ export class AffiliateService {
       return row;
     });
     await this.audit(actor, 'INFLUENCER_STATUS', id, { from: existing.status, to: status, reason });
+    if (status === 'SUSPENDED' && this.outbox) {
+      void this.outbox
+        .send({
+          to: existing.email,
+          template: 'influencer_suspended',
+          email: influencerSuspendedEmail({ name: existing.name, reason: reason ?? '' }),
+          refType: 'influencer',
+          refId: id,
+        })
+        .catch(() => {});
+    }
     return updated;
   }
 

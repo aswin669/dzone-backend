@@ -563,16 +563,19 @@ model AdminUser {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  auditLogs           AdminAuditLog[]
-  loginHistory        AdminLoginHistory[]
-  refreshTokens       RefreshToken[]
-  orderStatusEvents   OrderStatusEvent[]
-  inventoryMovements  InventoryMovement[]
-  refundsRequested    Refund[]              @relation("RefundRequestedBy")
-  refundsProcessed    Refund[]              @relation("RefundProcessedBy")
-  influencersCreated  Influencer[]
-  commissionsApproved AffiliateCommission[]
-  payoutsCreated      AffiliatePayout[]
+  auditLogs            AdminAuditLog[]
+  loginHistory         AdminLoginHistory[]
+  refreshTokens        RefreshToken[]
+  orderStatusEvents    OrderStatusEvent[]
+  inventoryMovements   InventoryMovement[]
+  refundsRequested     Refund[]                     @relation("RefundRequestedBy")
+  refundsProcessed     Refund[]                     @relation("RefundProcessedBy")
+  influencersCreated   Influencer[]
+  commissionsApproved  AffiliateCommission[]
+  payoutsCreated       AffiliatePayout[]
+  applicationsReviewed InfluencerApplication[]      @relation("ApplicationReviewer")
+  applicationEvents    InfluencerApplicationEvent[] @relation("ApplicationEventAdmin")
+  applicationNotes     InfluencerApplicationNote[]  @relation("ApplicationNoteAdmin")
 
   @@index([roleId, status])
   @@map("admin_users")
@@ -799,10 +802,10 @@ enum PayoutMethod {
 /// A partner who earns commission on orders they refer, by link or coupon.
 /// Only ACTIVE influencers are tracked or credited.
 model Influencer {
-  id              String           @id @default(cuid())
+  id              String                 @id @default(cuid())
   name            String
   /// Stored lowercase; one influencer per email.
-  email           String           @unique
+  email           String                 @unique
   phone           String?
   avatar          String?
   city            String?
@@ -810,16 +813,19 @@ model Influencer {
   niche           String?
   notes           String?
   /// Used in referral links (?ref=CODE). Stored uppercase.
-  referralCode    String           @unique
-  commissionRate  Decimal          @db.Decimal(5, 2)
-  cookieDays      Int              @default(30)
-  status          InfluencerStatus @default(ACTIVE)
+  referralCode    String                 @unique
+  commissionRate  Decimal                @db.Decimal(5, 2)
+  cookieDays      Int                    @default(30)
+  status          InfluencerStatus       @default(ACTIVE)
   statusReason    String?
   statusChangedAt DateTime?
+  /// The approved application this influencer came from, if any.
+  applicationId   String?                @unique
+  application     InfluencerApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
   createdById     String?
-  createdBy       AdminUser?       @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdBy       AdminUser?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
 
   socialProfiles InfluencerSocialProfile[]
   coupons        Coupon[]
@@ -930,4 +936,180 @@ model AffiliatePayout {
 
   @@index([influencerId, status])
   @@map("affiliate_payouts")
+}
+
+// ---------------------------------------------------------------------------
+// Influencer applications and email outbox (Phase 5)
+// ---------------------------------------------------------------------------
+
+enum ApplicationStatus {
+  PENDING
+  UNDER_REVIEW
+  INFO_REQUESTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ApplicationActor {
+  APPLICANT
+  ADMIN
+  SYSTEM
+}
+
+enum ApplicationUploadKind {
+  PHOTO
+  MEDIA_KIT
+}
+
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// A request to join the influencer programme, submitted from the public
+/// form. At most one open application (PENDING, UNDER_REVIEW,
+/// INFO_REQUESTED) per email, enforced by a partial unique index.
+model InfluencerApplication {
+  id                     String            @id @default(cuid())
+  /// INF-2026-000123, from a sequence.
+  applicationNumber      String            @unique
+  status                 ApplicationStatus @default(PENDING)
+  fullName               String
+  email                  String
+  emailNormalized        String
+  phone                  String
+  phoneNormalized        String
+  country                String
+  city                   String
+  profilePhotoUrl        String?
+  contentCategories      String[]
+  audienceCountry        String
+  audienceAgeGroup       String
+  totalFollowers         Int
+  introduction           String
+  whyCollaborate         String
+  previousCollaborations String?
+  portfolioUrl           String?
+  mediaKitUrl            String?
+  preferredCollabTypes   String[]
+  preferredContact       String
+  termsVersion           String
+  termsAcceptedAt        DateTime
+  privacyAcceptedAt      DateTime
+  infoRequestedAt        DateTime?
+  infoRequestNote        String?
+  infoResponseTokenHash  String?           @unique
+  infoResponseExpiresAt  DateTime?
+  infoResponse           String?
+  infoRespondedAt        DateTime?
+  reviewedById           String?
+  reviewedBy             AdminUser?        @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt             DateTime?
+  rejectionReason        String?
+  ipHash                 String?
+  userAgent              String?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  influencer     Influencer?
+  socialProfiles ApplicationSocialProfile[]
+  events         InfluencerApplicationEvent[]
+  notes          InfluencerApplicationNote[]
+  uploads        ApplicationUpload[]
+
+  @@index([status, createdAt])
+  @@index([emailNormalized])
+  @@index([phoneNormalized])
+  @@map("influencer_applications")
+}
+
+model ApplicationSocialProfile {
+  id              String                @id @default(cuid())
+  applicationId   String
+  application     InfluencerApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  platform        SocialPlatform
+  url             String
+  /// Lowercased host + path, for duplicate checks.
+  urlNormalized   String
+  handle          String?
+  followers       Int
+  engagementRate  Decimal?              @db.Decimal(5, 2)
+  primaryCategory String?
+
+  @@index([applicationId])
+  @@index([urlNormalized])
+  @@map("application_social_profiles")
+}
+
+/// Full status history, never edited.
+model InfluencerApplicationEvent {
+  id            String                @id @default(cuid())
+  applicationId String
+  application   InfluencerApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  actor         ApplicationActor
+  adminUserId   String?
+  adminUser     AdminUser?            @relation("ApplicationEventAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  note          String?
+  createdAt     DateTime              @default(now())
+
+  @@index([applicationId, createdAt])
+  @@map("influencer_application_events")
+}
+
+/// Internal reviewer notes; never shown to the applicant.
+model InfluencerApplicationNote {
+  id            String                @id @default(cuid())
+  applicationId String
+  application   InfluencerApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  adminUserId   String?
+  adminUser     AdminUser?            @relation("ApplicationNoteAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  body          String
+  createdAt     DateTime              @default(now())
+
+  @@index([applicationId, createdAt])
+  @@map("influencer_application_notes")
+}
+
+/// A file uploaded from the public form before submitting. The form gets
+/// only the opaque id; it is linked to the application on submit.
+model ApplicationUpload {
+  id            String                 @id @default(cuid())
+  kind          ApplicationUploadKind
+  url           String
+  mimeType      String
+  size          Int
+  applicationId String?
+  application   InfluencerApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  createdAt     DateTime               @default(now())
+
+  @@index([applicationId])
+  @@map("application_uploads")
+}
+
+/// Outbox: every email is written here first (rendered), then sent. Failed
+/// and queued rows are retried by a job, so a mail outage never rolls back
+/// a decision.
+model EmailLog {
+  id        String      @id @default(cuid())
+  to        String
+  template  String
+  subject   String
+  html      String
+  text      String
+  status    EmailStatus @default(QUEUED)
+  error     String?
+  attempts  Int         @default(0)
+  refType   String?
+  refId     String?
+  createdAt DateTime    @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([refType, refId])
+  @@map("email_logs")
 }
