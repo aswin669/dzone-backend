@@ -9,6 +9,9 @@ import { InfluencerApplicationRepository } from './repositories/influencerApplic
 import { InfluencerApplicationService } from '../routes/admin/influencerApplications/service';
 import { EmailOutbox } from '../services/email/EmailOutbox';
 import { TurnstileVerifier } from '../services/TurnstileVerifier';
+import { ShiprocketClient, shiprocketConfigFromEnv } from '../services/ShiprocketClient';
+import { ShipmentRepository } from './repositories/shipment';
+import { ShippingService } from '../routes/admin/orders/shippingService';
 import path from 'path';
 
 import type { FastifyInstance } from 'fastify';
@@ -153,6 +156,9 @@ export interface DiContainer {
   emailOutbox: EmailOutbox;
   influencerApplicationRepo: IInfluencerApplicationRepository;
   influencerApplicationService: InfluencerApplicationService;
+  shippingProvider: ShiprocketClient;
+  shipmentRepo: ShipmentRepository;
+  shippingService: ShippingService;
 }
 
 declare module 'fastify' {
@@ -266,6 +272,23 @@ export function registerDi(fastify: FastifyInstance): void {
   );
   const storefrontCategoryService = new StorefrontCategoryService(categoryRepo);
   const storefrontProductService = new StorefrontProductService(productRepo);
+  const shippingProvider = new ShiprocketClient(
+    process.env.NODE_ENV === 'test' && !process.env.SHIPROCKET_EMAIL ? null : shiprocketConfigFromEnv(process.env),
+  );
+  const shipmentRepo = new ShipmentRepository();
+  const shippingService: ShippingService = new ShippingService({
+    shipments: shipmentRepo,
+    provider: shippingProvider,
+    orderRepo,
+    productRepo,
+    settingsRepo: storeSettingsRepo,
+    // OrderService is created next and also uses this service.
+    orders: {
+      advanceFromCarrier: (id, input): ReturnType<IOrderService['advanceFromCarrier']> =>
+        orderService.advanceFromCarrier(id, input),
+    },
+    auditRepo,
+  });
   const orderService = new OrderService({
     orderRepo,
     productRepo,
@@ -276,6 +299,7 @@ export function registerDi(fastify: FastifyInstance): void {
     cartRepo,
     auditRepo,
     affiliate: affiliateService,
+    shipping: shippingService,
   });
   const refundService = new RefundService({
     orderRepo,
@@ -293,6 +317,8 @@ export function registerDi(fastify: FastifyInstance): void {
     refundRepo,
     gateway: paymentGateway,
     auditRepo,
+    orders: orderService,
+    paymentWindowMinutes: Number(process.env.PAYMENT_WINDOW_MINUTES ?? 60),
   });
   const marketingService = new MarketingService(marketingRepo, productRepo);
   const couponService = new CouponService(couponRepo);
@@ -353,5 +379,8 @@ export function registerDi(fastify: FastifyInstance): void {
     emailOutbox,
     influencerApplicationRepo,
     influencerApplicationService,
+    shippingProvider,
+    shipmentRepo,
+    shippingService,
   });
 }

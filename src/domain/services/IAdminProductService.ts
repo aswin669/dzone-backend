@@ -53,6 +53,10 @@ export interface CreateProductInput {
   colors?: string[];
   weight?: string | null;
   dimensions?: ProductDimensions | null;
+  shippingWeightGrams?: number | null;
+  packageLengthCm?: number | null;
+  packageWidthCm?: number | null;
+  packageHeightCm?: number | null;
   seoTitle?: string | null;
   seoDescription?: string | null;
   variants?: ProductVariantInput[];
@@ -84,6 +88,10 @@ export interface UpdateProductInput {
   colors?: string[];
   weight?: string | null;
   dimensions?: ProductDimensions | null;
+  shippingWeightGrams?: number | null;
+  packageLengthCm?: number | null;
+  packageWidthCm?: number | null;
+  packageHeightCm?: number | null;
   seoTitle?: string | null;
   seoDescription?: string | null;
   variants?: ProductVariantInput[];

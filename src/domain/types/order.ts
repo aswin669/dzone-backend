@@ -65,6 +65,7 @@ export interface OrderEntity {
   orderStatus: OrderStatus;
   courier: string | null;
   awb: string | null;
+  trackingUrl: string | null;
   currentStage: number;
   trackingStages: TrackingStage[] | null;
   cancelReason: string | null;
@@ -111,6 +112,7 @@ export interface OrderTrackingInfo {
   paymentStatus: PaymentStatus;
   courier: string | null;
   awb: string | null;
+  trackingUrl: string | null;
   currentStage: number;
   trackingStages: TrackingStage[] | null;
   cancelledAt: Date | null;
@@ -147,6 +149,9 @@ export interface RefundEntity {
   restockItems: RefundRestockItem[];
   restocked: boolean;
   gatewayRefundId: string | null;
+  /** From refund webhooks: pending, processed or failed. */
+  gatewayStatus: string | null;
+  gatewayStatusAt: Date | null;
   reference: string | null;
   note: string | null;
   requestedById: string | null;

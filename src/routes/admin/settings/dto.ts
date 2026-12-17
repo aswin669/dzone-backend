@@ -27,4 +27,17 @@ export const upsertStoreSettingsBodySchema = z.object({
   notifications: z.record(z.string(), z.unknown()).nullable().optional(),
   socialLinks: z.record(z.string(), z.unknown()).nullable().optional(),
   affiliateConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+  shippingConfig: z
+    .object({
+      defaultPackage: z
+        .object({
+          weightGrams: z.number().int().positive().max(100_000),
+          lengthCm: z.number().positive().max(500),
+          widthCm: z.number().positive().max(500),
+          heightCm: z.number().positive().max(500),
+        })
+        .optional(),
+    })
+    .nullable()
+    .optional(),
 });

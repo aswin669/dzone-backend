@@ -21,6 +21,7 @@ export interface UpsertStoreSettingsData {
   notifications?: Record<string, unknown> | null;
   socialLinks?: Record<string, unknown> | null;
   affiliateConfig?: Record<string, unknown> | null;
+  shippingConfig?: Record<string, unknown> | null;
 }
 
 export interface IStoreSettingsRepository {

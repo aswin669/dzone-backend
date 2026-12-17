@@ -28,6 +28,7 @@ import type {
   OrderEventActor,
   OrderTrackingInfo,
   PaymentStatus,
+  TrackingStage,
 } from '../../../domain/types/order';
 import {
   allocateDiscount,
@@ -102,6 +103,17 @@ export interface OrderServiceDeps {
   cartRepo?: ICartRepository;
   auditRepo?: IAuditAndOperationsRepository;
   affiliate?: OrderAffiliateHooks;
+  shipping?: OrderShippingHooks;
+}
+
+/** What checkout and cancellation need from shipping (ShippingService). */
+export interface OrderShippingHooks {
+  assertDeliverable(
+    address: { postalCode: string; country?: string | null },
+    paymentMethod: 'COD' | 'ONLINE',
+  ): Promise<void>;
+  assertCancellable(orderId: string): Promise<void>;
+  onOrderCancelled(orderId: string): Promise<void>;
 }
 
 const round2 = (n: number) => Number(n.toFixed(2));
@@ -116,6 +128,7 @@ export class OrderService implements IOrderService {
   private readonly cartRepo?: ICartRepository;
   private readonly auditRepo?: IAuditAndOperationsRepository;
   private readonly affiliate?: OrderAffiliateHooks;
+  private readonly shipping?: OrderShippingHooks;
 
   constructor(deps: OrderServiceDeps) {
     this.orderRepo = deps.orderRepo;
@@ -127,6 +140,7 @@ export class OrderService implements IOrderService {
     this.cartRepo = deps.cartRepo;
     this.auditRepo = deps.auditRepo;
     this.affiliate = deps.affiliate;
+    this.shipping = deps.shipping;
   }
 
   async placeOrder(
@@ -136,6 +150,9 @@ export class OrderService implements IOrderService {
   ): Promise<CheckoutResult> {
     if (!input.items.length) {
       throw new BadRequestError('Cart is empty');
+    }
+    if (this.shipping) {
+      await this.shipping.assertDeliverable(input.shippingAddress, input.paymentMethod);
     }
 
     const createdOrders = await runTransaction(async (tx) => {
@@ -382,7 +399,8 @@ export class OrderService implements IOrderService {
       );
     }
 
-    return runTransaction((tx) =>
+    if (this.shipping) await this.shipping.assertCancellable(order.id);
+    const cancelled = await runTransaction((tx) =>
       this.cancelWithRestock(
         order,
         {
@@ -393,6 +411,8 @@ export class OrderService implements IOrderService {
         tx,
       ),
     );
+    await this.afterCancel(order.id);
+    return cancelled;
   }
 
   async listAdminOrders(
@@ -456,7 +476,8 @@ export class OrderService implements IOrderService {
         );
       }
 
-      return runTransaction(async (tx) => {
+      if (this.shipping) await this.shipping.assertCancellable(existing.id);
+      const result = await runTransaction(async (tx) => {
         const cancelled = await this.cancelWithRestock(
           existing,
           {
@@ -474,6 +495,8 @@ export class OrderService implements IOrderService {
           ? this.orderRepo.updateStatus(id, rest, tx)
           : cancelled;
       });
+      await this.afterCancel(existing.id);
+      return result;
     }
 
     return runTransaction(async (tx) => {
@@ -499,6 +522,95 @@ export class OrderService implements IOrderService {
         );
       }
       return updated;
+    });
+  }
+
+  /** Cancels a courier booking that has not been picked up (best effort). */
+  private async afterCancel(orderId: string): Promise<void> {
+    if (!this.shipping) return;
+    await this.shipping.onOrderCancelled(orderId).catch(() => {});
+  }
+
+  /**
+   * Cancels an ONLINE order whose payment window ran out and returns its
+   * stock. False when it was paid, cancelled or changed in the meantime.
+   */
+  async expireUnpaidOrder(orderId: string, reason: string): Promise<boolean> {
+    return runTransaction(async (tx) => {
+      const order = await this.orderRepo.lockById(orderId, tx);
+      if (
+        !order ||
+        order.paymentMethod !== 'ONLINE' ||
+        order.paymentStatus !== 'PENDING' ||
+        order.orderStatus === 'CANCELLED'
+      ) {
+        return false;
+      }
+      await this.cancelWithRestock(order, { reason, actor: 'SYSTEM', adminUserId: null }, tx);
+      return true;
+    });
+  }
+
+  /**
+   * Applies a courier update. Moves the order forward only (never back, never
+   * out of CANCELLED); delivery starts the commission window and settles COD.
+   */
+  async advanceFromCarrier(
+    orderId: string,
+    input: {
+      orderStatus?: 'PROCESSING' | 'SHIPPED' | 'DELIVERED';
+      courier?: string | null;
+      awb?: string | null;
+      trackingUrl?: string | null;
+      currentStage?: number;
+      trackingStages?: TrackingStage[] | null;
+      note?: string | null;
+      deliveredAt?: Date;
+    },
+  ): Promise<OrderEntity | null> {
+    const RANK: Record<string, number> = { PENDING: 0, CONFIRMED: 1, PROCESSING: 2, SHIPPED: 3, DELIVERED: 4 };
+    return runTransaction(async (tx) => {
+      const order = await this.orderRepo.lockById(orderId, tx);
+      if (!order || order.orderStatus === 'CANCELLED') return null;
+
+      const next =
+        input.orderStatus && RANK[input.orderStatus] > (RANK[order.orderStatus] ?? 0)
+          ? input.orderStatus
+          : undefined;
+      const updated = await this.orderRepo.updateStatus(
+        orderId,
+        {
+          orderStatus: next,
+          courier: input.courier,
+          awb: input.awb,
+          trackingUrl: input.trackingUrl,
+          currentStage: input.currentStage,
+          trackingStages: input.trackingStages,
+        },
+        tx,
+      );
+      if (!next) return updated;
+
+      if (next === 'DELIVERED') {
+        if (this.affiliate) {
+          await this.affiliate.onOrderDelivered(orderId, input.deliveredAt ?? new Date(), tx);
+        }
+        if (order.paymentMethod === 'COD') {
+          await this.orderRepo.setPaymentStatus(orderId, ['PENDING'], 'PAID', tx);
+        }
+      }
+      await this.orderRepo.addStatusEvent(
+        {
+          orderId,
+          fromStatus: order.orderStatus,
+          toStatus: next,
+          actor: 'SYSTEM',
+          adminUserId: null,
+          note: input.note ?? null,
+        },
+        tx,
+      );
+      return (await this.orderRepo.findById(orderId, tx)) ?? updated;
     });
   }
 

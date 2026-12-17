@@ -101,6 +101,26 @@ export class PaymentRepository implements IPaymentRepository {
     return count === 1;
   }
 
+  async findUnpaidCreatedBetween(from: Date, to: Date, limit: number): Promise<PaymentEntity[]> {
+    const rows = await prisma.payment.findMany({
+      where: {
+        status: PrismaPaymentAttemptStatus.CREATED,
+        createdAt: { gte: from, lt: to },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    });
+    return rows.map(mapPayment);
+  }
+
+  async findUnpaidByCheckout(checkoutId: string): Promise<PaymentEntity[]> {
+    const rows = await prisma.payment.findMany({
+      where: { checkoutId, status: PrismaPaymentAttemptStatus.CREATED },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map(mapPayment);
+  }
+
   async recordFailure(gatewayOrderId: string, reason: string): Promise<void> {
     await prisma.payment.updateMany({
       where: { gatewayOrderId, status: PrismaPaymentAttemptStatus.CREATED },

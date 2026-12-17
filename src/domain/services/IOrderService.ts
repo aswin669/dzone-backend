@@ -66,6 +66,20 @@ export interface IOrderService {
   getMyOrders(userId: string, store?: StoreSlug): Promise<OrderEntity[]>;
   getMyOrderById(userId: string, orderId: string): Promise<OrderEntity>;
   trackByOrderNumber(orderNumber: string): Promise<OrderTrackingInfo>;
+  expireUnpaidOrder(orderId: string, reason: string): Promise<boolean>;
+  advanceFromCarrier(
+    orderId: string,
+    input: {
+      orderStatus?: 'PROCESSING' | 'SHIPPED' | 'DELIVERED';
+      courier?: string | null;
+      awb?: string | null;
+      trackingUrl?: string | null;
+      currentStage?: number;
+      trackingStages?: TrackingStage[] | null;
+      note?: string | null;
+      deliveredAt?: Date;
+    },
+  ): Promise<OrderEntity | null>;
   cancelMyOrder(
     userId: string,
     orderId: string,

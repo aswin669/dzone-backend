@@ -34,6 +34,8 @@ function mapSettings(row: StoreSettings): StoreSettingsEntity {
     socialLinks: (row.socialLinks as Record<string, unknown> | null) ?? null,
     affiliateConfig:
       (row.affiliateConfig as Record<string, unknown> | null) ?? null,
+    shippingConfig:
+      (row.shippingConfig as Record<string, unknown> | null) ?? null,
     updatedAt: row.updatedAt,
   };
 }
@@ -138,6 +140,9 @@ export class StoreSettingsRepository implements IStoreSettingsRepository {
         ...(data.affiliateConfig !== undefined
           ? { affiliateConfig: toJson(data.affiliateConfig) }
           : {}),
+        ...(data.shippingConfig !== undefined
+          ? { shippingConfig: toJson(data.shippingConfig) }
+          : {}),
       },
       create: {
         store: prismaStore,
@@ -161,6 +166,7 @@ export class StoreSettingsRepository implements IStoreSettingsRepository {
         notifications: toJson(data.notifications) ?? Prisma.JsonNull,
         socialLinks: toJson(data.socialLinks) ?? Prisma.JsonNull,
         affiliateConfig: toJson(data.affiliateConfig) ?? Prisma.JsonNull,
+        shippingConfig: toJson(data.shippingConfig) ?? Prisma.JsonNull,
       },
     });
     return mapSettings(row);

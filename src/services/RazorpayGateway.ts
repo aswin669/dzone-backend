@@ -2,6 +2,7 @@ import crypto from 'crypto';
 
 import type {
   GatewayOrder,
+  GatewayPayment,
   GatewayRefund,
   IPaymentGateway,
 } from '../domain/services/IPaymentGateway';
@@ -81,6 +82,13 @@ export class RazorpayGateway implements IPaymentGateway {
     return safeEqualHex(hmacHex(secret, rawBody), signature);
   }
 
+  async fetchOrderPayments(gatewayOrderId: string): Promise<GatewayPayment[]> {
+    const body = await this.request<{
+      items?: Array<{ id: string; status: string; amount: number }>;
+    }>('GET', `/v1/orders/${encodeURIComponent(gatewayOrderId)}/payments`);
+    return (body.items ?? []).map((p) => ({ id: p.id, status: p.status, amount: p.amount }));
+  }
+
   async refund(input: {
     gatewayPaymentId: string;
     amount: number;
@@ -101,7 +109,7 @@ export class RazorpayGateway implements IPaymentGateway {
     return this.config;
   }
 
-  private async request<T>(method: string, path: string, payload: unknown): Promise<T> {
+  private async request<T>(method: string, path: string, payload?: unknown): Promise<T> {
     const config = this.require();
     const auth = Buffer.from(`${config.keyId}:${config.keySecret}`).toString('base64');
     let res: Response;
@@ -110,9 +118,9 @@ export class RazorpayGateway implements IPaymentGateway {
         method,
         headers: {
           Authorization: `Basic ${auth}`,
-          'Content-Type': 'application/json',
+          ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
-        body: JSON.stringify(payload),
+        body: payload === undefined ? undefined : JSON.stringify(payload),
         signal: AbortSignal.timeout(15_000),
       });
     } catch {

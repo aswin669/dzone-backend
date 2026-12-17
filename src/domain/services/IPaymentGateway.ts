@@ -7,6 +7,14 @@ export interface GatewayOrder {
   currency: string;
 }
 
+export interface GatewayPayment {
+  id: string;
+  /** created, authorized, captured, refunded or failed. */
+  status: string;
+  /** Paise. */
+  amount: number;
+}
+
 export interface GatewayRefund {
   id: string;
   status: string;
@@ -34,6 +42,8 @@ export interface IPaymentGateway {
     signature: string,
   ): boolean;
   verifyWebhookSignature(rawBody: Buffer, signature: string): boolean;
+  /** Payment attempts on a gateway order, for reconciliation. */
+  fetchOrderPayments(gatewayOrderId: string): Promise<GatewayPayment[]>;
   refund(input: {
     gatewayPaymentId: string;
     amount: number;

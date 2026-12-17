@@ -1,0 +1,448 @@
+import crypto from 'crypto';
+
+import request from 'supertest';
+
+import { prisma } from '../src/infrastructure/prisma';
+import { mapCarrierStatus } from '../src/routes/admin/orders/shippingService';
+import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
+import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
+import { setupAdminUser } from './helpers/test-users';
+
+const WEBHOOK_SECRET = 'test_webhook_secret';
+const HOOK_TOKEN = 'sr-hook-token-123';
+
+/**
+ * Razorpay gaps (refund webhooks, reconciliation, unpaid expiry) and
+ * Shiprocket delivery (pincode checks, booking, tracking, cancellation).
+ * Provider HTTP calls are stubbed; everything else runs for real.
+ */
+describe('Payments go-live & Shiprocket shipping (E2E)', () => {
+  let app: TestApp;
+  let token: string;
+
+  beforeAll(async () => {
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
+    process.env.RAZORPAY_KEY_SECRET = 'test_key_secret';
+    process.env.RAZORPAY_WEBHOOK_SECRET = WEBHOOK_SECRET;
+    process.env.SHIPROCKET_EMAIL = 'api@shop.test';
+    process.env.SHIPROCKET_PASSWORD = 'secret';
+    process.env.SHIPROCKET_PICKUP_LOCATION = 'Primary';
+    process.env.SHIPROCKET_PICKUP_PINCODE = '682001';
+    process.env.SHIPROCKET_WEBHOOK_TOKEN = HOOK_TOKEN;
+    app = await buildTestApp();
+  });
+
+  afterAll(async () => {
+    for (const k of [
+      'RAZORPAY_KEY_ID',
+      'RAZORPAY_KEY_SECRET',
+      'RAZORPAY_WEBHOOK_SECRET',
+      'SHIPROCKET_EMAIL',
+      'SHIPROCKET_PASSWORD',
+      'SHIPROCKET_PICKUP_LOCATION',
+      'SHIPROCKET_PICKUP_PINCODE',
+      'SHIPROCKET_WEBHOOK_TOKEN',
+    ]) {
+      delete process.env[k];
+    }
+    await closeTestApp(app);
+  });
+
+  let pinSeq = 0;
+  /** A fresh pincode per call: pincode answers are cached for a day. */
+  const freshPin = () => String(560001 + (pinSeq += 1));
+
+  beforeEach(async () => {
+    jest.restoreAllMocks();
+    ({ accessToken: token } = await setupAdminUser(app));
+    // Default: every pincode is serviceable, with and without COD.
+    jest.spyOn(app.di.shippingProvider, 'serviceability').mockResolvedValue([
+      { courierId: 10, name: 'Delhivery Surface', rate: 72, codAvailable: true, etaDays: 4, etd: null, rating: 4.2, recommended: true },
+      { courierId: 22, name: 'Xpressbees', rate: 65, codAvailable: false, etaDays: 5, etd: null, rating: 3.9, recommended: false },
+    ]);
+  });
+
+  const auth = () => ({ Authorization: `Bearer ${token}` });
+  const sign = (payload: string) => crypto.createHmac('sha256', WEBHOOK_SECRET).update(payload).digest('hex');
+  const provider = () => app.di.shippingProvider;
+
+  const orderBody = (items: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, pin = '682001') => ({
+    customerName: 'Asha Menon',
+    customerEmail: 'asha@dzone.test',
+    customerPhone: '+919800000000',
+    shippingAddress: { line1: '12 Marine Drive', city: 'Kochi', state: 'KL', postalCode: pin, country: 'India' },
+    paymentMethod: 'COD',
+    originStore: 'dream-moto',
+    items,
+    ...extra,
+  });
+
+  async function product(price: number, stock = 20, weight?: number) {
+    const cat = await createCategoryViaApi(app, token, { store: 'dream-moto' });
+    const p = await createProductViaApi(app, token, cat.id, { store: 'dream-moto', price, stock });
+    if (weight) {
+      await request(app.server)
+        .patch(`/api/admin/products/${p.id}`)
+        .set(auth())
+        .send({ shippingWeightGrams: weight, packageLengthCm: 30, packageWidthCm: 25, packageHeightCm: 20 })
+        .expect(200);
+    }
+    return p;
+  }
+
+  async function placeOrder(body: Record<string, unknown>) {
+    const res = await request(app.server).post('/api/orders').send(body).expect(201);
+    return res.body.data as {
+      checkoutId: string;
+      orders: Array<{ id: string; orderNumber: string; total: number; items: Array<{ id: string }> }>;
+    };
+  }
+
+  const stockOf = async (id: string) => (await prisma.product.findUniqueOrThrow({ where: { id } })).stock;
+  const hook = (body: Record<string, unknown>, tokenValue = HOOK_TOKEN) =>
+    request(app.server).post('/api/logistics/tracking-hook').set('x-api-key', tokenValue).send(body);
+
+  /** Books an order up to PICKUP_SCHEDULED with stubbed provider calls. */
+  async function book(orderId: string, n = 1) {
+    jest.spyOn(provider(), 'createOrder').mockResolvedValue({ providerOrderId: `SR${n}`, providerShipmentId: `SH${n}` });
+    jest.spyOn(provider(), 'assignAwb').mockResolvedValue({ awb: `AWB${n}`, courierId: 10, courierName: 'Delhivery Surface', freightCharge: 72 });
+    jest.spyOn(provider(), 'schedulePickup').mockResolvedValue({ scheduledAt: new Date() });
+    jest.spyOn(provider(), 'label').mockResolvedValue(`https://labels.test/${n}.pdf`);
+    await request(app.server).post(`/api/admin/orders/${orderId}/shipment`).set(auth()).send({}).expect(201);
+    const res = await request(app.server).post(`/api/admin/orders/${orderId}/shipment/assign`).set(auth()).send({}).expect(200);
+    return res.body.data;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Razorpay
+  // ---------------------------------------------------------------------------
+
+  it('records refund webhooks and alerts admins once when a gateway refund fails', async () => {
+    const p = await product(500);
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    const refund = await prisma.refund.create({
+      data: { orderId: orders[0].id, amount: 100, reason: 'Damaged', status: 'PROCESSED', method: 'GATEWAY', gatewayRefundId: 'rfnd_A' },
+    });
+
+    const send = (event: string, id: string) => {
+      const body = JSON.stringify({ event, payload: { refund: { entity: { id, payment_id: 'pay_1', amount: 10000, status: event.split('.')[1] } } } });
+      return request(app.server)
+        .post('/api/payments/razorpay/webhook')
+        .set('Content-Type', 'application/json')
+        .set('X-Razorpay-Signature', sign(body))
+        .send(body);
+    };
+
+    await send('refund.failed', 'rfnd_A').expect(200);
+    await send('refund.failed', 'rfnd_A').expect(200);
+    const row = await prisma.refund.findUniqueOrThrow({ where: { id: refund.id } });
+    expect(row.gatewayStatus).toBe('failed');
+    expect(row.gatewayStatusAt).not.toBeNull();
+    expect(await prisma.adminNotification.count({ where: { title: { startsWith: 'Refund failed' } } })).toBe(1);
+
+    await send('refund.processed', 'rfnd_A').expect(200);
+    expect((await prisma.refund.findUniqueOrThrow({ where: { id: refund.id } })).gatewayStatus).toBe('processed');
+
+    // Admin order detail shows the gateway status.
+    const detail = await request(app.server).get(`/api/admin/orders/${orders[0].id}`).set(auth()).expect(200);
+    expect(detail.body.data.refunds[0]).toMatchObject({ gatewayRefundId: 'rfnd_A', gatewayStatus: 'processed' });
+  });
+
+  it('reconciles missed payments and cancels ONLINE orders unpaid past the window', async () => {
+    const gateway = app.di.paymentGateway;
+    const p = await product(400, 10);
+    jest.spyOn(gateway, 'createOrder').mockResolvedValueOnce({ id: 'order_PAID', amount: 49900, currency: 'INR' });
+
+    // A: paid at Razorpay but the webhook never came.
+    const a = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }));
+    await request(app.server).post('/api/payments/razorpay/order').send({ checkoutId: a.checkoutId }).expect(200);
+    // B: abandoned, no gateway order at all.
+    const b = await placeOrder(orderBody([{ productId: p.id, qty: 2 }], { paymentMethod: 'ONLINE' }));
+    // C: a COD order is never expired.
+    const c = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    expect(await stockOf(p.id)).toBe(6);
+
+    const old = new Date(Date.now() - 3 * 3600_000);
+    await prisma.order.updateMany({ where: { id: { in: [a.orders[0].id, b.orders[0].id, c.orders[0].id] } }, data: { createdAt: old } });
+    await prisma.payment.updateMany({ where: { gatewayOrderId: 'order_PAID' }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
+
+    const fetch = jest.spyOn(gateway, 'fetchOrderPayments').mockImplementation(async (id) =>
+      id === 'order_PAID' ? [{ id: 'pay_LATE', status: 'captured', amount: 49900 }] : [],
+    );
+    const result = await app.di.paymentService.reconcile();
+    expect(result).toEqual({ captured: 1, expired: 1 });
+    expect(fetch).toHaveBeenCalledWith('order_PAID');
+
+    const [oa, ob, oc] = await Promise.all(
+      [a, b, c].map((x) => prisma.order.findUniqueOrThrow({ where: { id: x.orders[0].id } })),
+    );
+    expect(oa).toMatchObject({ paymentStatus: 'PAID', orderStatus: 'CONFIRMED' });
+    expect(ob).toMatchObject({ orderStatus: 'CANCELLED', paymentStatus: 'PENDING' });
+    expect(ob.cancelReason).toMatch(/Payment not received within 60 minutes/);
+    expect(oc.orderStatus).toBe('CONFIRMED');
+    expect(await stockOf(p.id)).toBe(8); // B's two units are back
+    const ev = await prisma.orderStatusEvent.findFirst({ where: { orderId: b.orders[0].id, toStatus: 'CANCELLED' } });
+    expect(ev?.actor).toBe('SYSTEM');
+
+    // When Razorpay can't be reached, nothing is cancelled.
+    const d = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }));
+    jest.spyOn(gateway, 'createOrder').mockResolvedValueOnce({ id: 'order_D', amount: 49900, currency: 'INR' });
+    await request(app.server).post('/api/payments/razorpay/order').send({ checkoutId: d.checkoutId }).expect(200);
+    await prisma.order.update({ where: { id: d.orders[0].id }, data: { createdAt: old } });
+    fetch.mockRejectedValue(new Error('timeout'));
+    const again = await app.di.paymentService.reconcile();
+    expect(again.expired).toBe(0);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: d.orders[0].id } })).orderStatus).toBe('CONFIRMED');
+  });
+
+  // ---------------------------------------------------------------------------
+  // Checkout
+  // ---------------------------------------------------------------------------
+
+  it('checks pincodes at checkout and blocks undeliverable addresses and unavailable COD', async () => {
+    const pin = freshPin();
+    const check = await request(app.server).get(`/api/shipping/serviceability?pincode=${pin}`).expect(200);
+    expect(check.body.data).toEqual({ pincode: pin, deliverable: true, codAvailable: true, etaDays: 4, checked: true });
+    await request(app.server).get('/api/shipping/serviceability?pincode=12').expect(400);
+
+    const p = await product(300);
+    const svc = jest.spyOn(provider(), 'serviceability');
+
+    // Nobody delivers here.
+    svc.mockResolvedValue([]);
+    const nowhere = freshPin();
+    const res = await request(app.server).post('/api/orders').send(orderBody([{ productId: p.id, qty: 1 }], {}, nowhere)).expect(400);
+    expect(res.body.message).toMatch(/don't deliver to pincode/);
+
+    // Delivered, but only prepaid.
+    svc.mockResolvedValue([{ courierId: 22, name: 'Xpressbees', rate: 65, codAvailable: false, etaDays: 5, etd: null, rating: null, recommended: true }]);
+    const prepaidOnly = freshPin();
+    const cod = await request(app.server).post('/api/orders').send(orderBody([{ productId: p.id, qty: 1 }], {}, prepaidOnly)).expect(400);
+    expect(cod.body.message).toMatch(/Cash on delivery isn't available/);
+    await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, prepaidOnly));
+
+    // Courier API down: the order still goes through.
+    svc.mockRejectedValue(new Error('down'));
+    await placeOrder(orderBody([{ productId: p.id, qty: 1 }], {}, freshPin()));
+    expect(await stockOf(p.id)).toBe(18);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Booking and tracking
+  // ---------------------------------------------------------------------------
+
+  it('books a parcel, then follows the courier to delivery (COD becomes paid)', async () => {
+    const p = await product(800, 20, 1200);
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 2 }]));
+    const orderId = orders[0].id;
+
+    const view = await request(app.server).get(`/api/admin/orders/${orderId}/shipment`).set(auth()).expect(200);
+    expect(view.body.data).toMatchObject({
+      enabled: true,
+      shipment: null,
+      suggestedPackage: { weightGrams: 2400, lengthCm: 20, widthCm: 15, heightCm: 10 },
+      missingWeights: [],
+    });
+
+    const createOrder = jest.spyOn(provider(), 'createOrder').mockResolvedValue({ providerOrderId: 'SR1', providerShipmentId: 'SH1' });
+    const created = await request(app.server)
+      .post(`/api/admin/orders/${orderId}/shipment`)
+      .set(auth())
+      .send({ package: { weightGrams: 2500, lengthCm: 32, widthCm: 26, heightCm: 22 } })
+      .expect(201);
+    expect(created.body.data.view.shipment).toMatchObject({ status: 'CREATED', providerShipmentId: 'SH1', weightGrams: 2500, paymentMode: 'COD' });
+    // COD order: only COD-capable couriers, recommended first.
+    expect(created.body.data.couriers.map((c: { courierId: number }) => c.courierId)).toEqual([10]);
+    const sent = createOrder.mock.calls[0][0];
+    expect(sent).toMatchObject({ orderNumber: orders[0].orderNumber, paymentMethod: 'COD', weightKg: 2.5, subTotal: orders[0].total });
+    expect(sent.items[0]).toMatchObject({ units: 2 });
+    expect(sent.items[0].sellingPrice * 2).toBeCloseTo(orders[0].total, 1);
+
+    // Asking again returns the same booking.
+    await request(app.server).post(`/api/admin/orders/${orderId}/shipment`).set(auth()).send({}).expect(201);
+    expect(createOrder).toHaveBeenCalledTimes(1);
+
+    jest.spyOn(provider(), 'assignAwb').mockResolvedValue({ awb: 'AWB777', courierId: 10, courierName: 'Delhivery Surface', freightCharge: 72 });
+    jest.spyOn(provider(), 'schedulePickup').mockResolvedValue({ scheduledAt: new Date('2026-12-19T10:00:00Z') });
+    jest.spyOn(provider(), 'label').mockResolvedValue('https://labels.test/AWB777.pdf');
+    const assigned = await request(app.server).post(`/api/admin/orders/${orderId}/shipment/assign`).set(auth()).send({ courierId: 10 }).expect(200);
+    expect(assigned.body.data.warnings).toEqual([]);
+    expect(assigned.body.data.shipment).toMatchObject({
+      status: 'PICKUP_SCHEDULED',
+      awb: 'AWB777',
+      courierName: 'Delhivery Surface',
+      freightCharge: 72,
+      labelUrl: 'https://labels.test/AWB777.pdf',
+      trackingUrl: 'https://shiprocket.co/tracking/AWB777',
+    });
+
+    let order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(order).toMatchObject({ orderStatus: 'PROCESSING', courier: 'Delhivery Surface', awb: 'AWB777', trackingUrl: 'https://shiprocket.co/tracking/AWB777', currentStage: 3 });
+
+    // Webhook: wrong token refused; unknown AWB ignored.
+    await hook({ awb: 'AWB777', current_status: 'DELIVERED' }, 'nope').expect(401);
+    await hook({ awb: 'OTHER', current_status: 'DELIVERED' }).expect(200);
+
+    await hook({
+      awb: 'AWB777',
+      current_status: 'IN TRANSIT',
+      current_timestamp: '19 12 2026 18:00:00',
+      scans: [
+        { date: '2026-12-19 15:00:00', status: 'PICKED UP', activity: 'Shipment picked up', location: 'Kochi' },
+        { date: '2026-12-19 18:00:00', 'sr-status-label': 'IN TRANSIT', activity: 'In transit', location: 'Kochi Hub' },
+      ],
+    }).expect(200);
+    order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(order.orderStatus).toBe('SHIPPED');
+    const shipped = await prisma.shipment.findFirstOrThrow({ where: { orderId } });
+    expect(shipped.status).toBe('IN_TRANSIT');
+    expect(shipped.pickedUpAt).not.toBeNull();
+
+    // A shipped COD order can't be cancelled any more.
+    await request(app.server).patch(`/api/admin/orders/${orderId}/status`).set(auth()).send({ orderStatus: 'CANCELLED' }).expect(400);
+    await request(app.server).post(`/api/admin/orders/${orderId}/shipment/cancel`).set(auth()).expect(409);
+
+    const delivered = {
+      awb: 'AWB777',
+      current_status: 'DELIVERED',
+      current_timestamp: '20 12 2026 11:30:00',
+      scans: [{ date: '2026-12-20 11:30:00', status: 'DELIVERED', activity: 'Delivered to consignee', location: 'Kochi' }],
+    };
+    await hook(delivered).expect(200);
+    const events = await prisma.shipmentEvent.count();
+    await hook(delivered).expect(200); // repeat: nothing new
+    expect(await prisma.shipmentEvent.count()).toBe(events);
+    // A late, older scan does not move it back.
+    await hook({ awb: 'AWB777', current_status: 'OUT FOR DELIVERY', current_timestamp: '20 12 2026 09:00:00' }).expect(200);
+
+    order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(order).toMatchObject({ orderStatus: 'DELIVERED', paymentStatus: 'PAID', currentStage: 5 });
+    expect((await prisma.shipment.findFirstOrThrow({ where: { orderId } })).status).toBe('DELIVERED');
+    const history = await prisma.orderStatusEvent.findMany({
+      where: { orderId, actor: 'SYSTEM' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(history.map((h) => h.toStatus)).toEqual(['PROCESSING', 'SHIPPED', 'DELIVERED']);
+
+    // The public tracking page has the real courier, AWB and link.
+    const track = await request(app.server).get(`/api/orders/track/${orders[0].orderNumber}`).expect(200);
+    expect(track.body.data).toMatchObject({ courier: 'Delhivery Surface', awb: 'AWB777', trackingUrl: 'https://shiprocket.co/tracking/AWB777', currentStage: 5 });
+    expect(track.body.data.trackingStages).toHaveLength(5);
+  });
+
+  it('cancels a booking with the order before pickup, and refuses unpaid online orders', async () => {
+    const p = await product(500, 10);
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    await book(orders[0].id, 2);
+    const cancel = jest.spyOn(provider(), 'cancel').mockResolvedValue();
+
+    await request(app.server)
+      .patch(`/api/admin/orders/${orders[0].id}/status`)
+      .set(auth())
+      .send({ orderStatus: 'CANCELLED', cancelReason: 'Customer changed mind' })
+      .expect(200);
+    expect(cancel).toHaveBeenCalledWith(['SR2']);
+    expect((await prisma.shipment.findFirstOrThrow({ where: { orderId: orders[0].id } })).status).toBe('CANCELLED');
+    expect(await stockOf(p.id)).toBe(10);
+
+    // Cancelling just the booking keeps the order and lets it be booked again.
+    const second = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    await book(second.orders[0].id, 3);
+    await request(app.server).post(`/api/admin/orders/${second.orders[0].id}/shipment/cancel`).set(auth()).expect(200);
+    let o = await prisma.order.findUniqueOrThrow({ where: { id: second.orders[0].id } });
+    expect(o).toMatchObject({ orderStatus: 'PROCESSING', awb: null, courier: null, trackingUrl: null });
+    const rebook = jest.spyOn(provider(), 'createOrder').mockResolvedValue({ providerOrderId: 'SR4', providerShipmentId: 'SH4' });
+    await request(app.server).post(`/api/admin/orders/${second.orders[0].id}/shipment`).set(auth()).send({}).expect(201);
+    expect(rebook.mock.calls.at(-1)![0].orderNumber).toBe(`${second.orders[0].orderNumber}-R1`);
+
+    // Unpaid ONLINE orders wait for payment.
+    jest.spyOn(app.di.paymentGateway, 'createOrder').mockResolvedValue({ id: 'order_X', amount: 59900, currency: 'INR' });
+    const online = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }));
+    const res = await request(app.server).post(`/api/admin/orders/${online.orders[0].id}/shipment`).set(auth()).send({}).expect(409);
+    expect(res.body.message).toMatch(/not been paid/);
+    o = await prisma.order.findUniqueOrThrow({ where: { id: online.orders[0].id } });
+    expect(o.orderStatus).toBe('CONFIRMED');
+  });
+
+  it('handles returns to origin, polls silent shipments, and bulk-books orders', async () => {
+    const p = await product(500, 20);
+    const a = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    await book(a.orders[0].id, 5);
+    await hook({ awb: 'AWB5', current_status: 'RTO INITIATED', current_timestamp: '21 12 2026 10:00:00' }).expect(200);
+    expect(await prisma.adminNotification.count({ where: { title: { startsWith: 'Parcel returning' } } })).toBe(1);
+    // Returning parcel: the order can't be cancelled until it is back.
+    await request(app.server).patch(`/api/admin/orders/${a.orders[0].id}/status`).set(auth()).send({ orderStatus: 'CANCELLED' }).expect(400);
+    await hook({ awb: 'AWB5', current_status: 'RTO DELIVERED', current_timestamp: '23 12 2026 10:00:00' }).expect(200);
+    await request(app.server).patch(`/api/admin/orders/${a.orders[0].id}/status`).set(auth()).send({ orderStatus: 'CANCELLED', cancelReason: 'Returned to origin' }).expect(200);
+    expect(await stockOf(p.id)).toBe(20);
+
+    // Polling picks up a shipment whose webhook never came.
+    const b = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    await book(b.orders[0].id, 6);
+    await prisma.shipment.updateMany({ where: { awb: 'AWB6' }, data: { lastEventAt: new Date(Date.now() - 12 * 3600_000) } });
+    jest.spyOn(provider(), 'track').mockResolvedValue({
+      currentStatus: 'OUT FOR DELIVERY',
+      etd: new Date('2026-12-24T12:00:00Z'),
+      scans: [{ rawStatus: 'PICKED UP', occurredAt: new Date(), location: 'Kochi', description: null }],
+    });
+    expect(await app.di.shippingService.pollStale()).toBe(1);
+    const polled = await prisma.shipment.findFirstOrThrow({ where: { awb: 'AWB6' } });
+    expect(polled).toMatchObject({ status: 'OUT_FOR_DELIVERY' });
+    expect(polled.lastPolledAt).not.toBeNull();
+    expect(polled.estimatedDelivery?.toISOString()).toBe('2026-12-24T12:00:00.000Z');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: b.orders[0].id } })).orderStatus).toBe('SHIPPED');
+
+    // Bulk: one ships, one fails (cancelled order), with one combined label.
+    const c = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    const d = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+    await request(app.server).patch(`/api/admin/orders/${d.orders[0].id}/status`).set(auth()).send({ orderStatus: 'CANCELLED' }).expect(200);
+    jest.spyOn(provider(), 'createOrder').mockResolvedValue({ providerOrderId: 'SR9', providerShipmentId: 'SH9' });
+    jest.spyOn(provider(), 'assignAwb').mockResolvedValue({ awb: 'AWB9', courierId: 10, courierName: 'Delhivery Surface', freightCharge: 70 });
+    const label = jest.spyOn(provider(), 'label').mockResolvedValue('https://labels.test/bulk.pdf');
+    const bulk = await request(app.server)
+      .post('/api/admin/orders/shipments/bulk')
+      .set(auth())
+      .send({ orderIds: [c.orders[0].id, d.orders[0].id] })
+      .expect(200);
+    expect(bulk.body.data.results).toEqual([
+      { orderId: c.orders[0].id, ok: true, awb: 'AWB9' },
+      { orderId: d.orders[0].id, ok: false, error: 'This order is cancelled' },
+    ]);
+    expect(bulk.body.data.labelUrl).toBe('https://labels.test/bulk.pdf');
+    expect(label).toHaveBeenLastCalledWith(['SH9']);
+  });
+
+  it('maps courier statuses and enforces order permissions and storefront scope', async () => {
+    expect(mapCarrierStatus('Undelivered')).toBe('UNDELIVERED');
+    expect(mapCarrierStatus('RTO In Transit')).toBe('RTO_INITIATED');
+    expect(mapCarrierStatus('RTO Delivered')).toBe('RTO_DELIVERED');
+    expect(mapCarrierStatus('Out For Delivery')).toBe('OUT_FOR_DELIVERY');
+    expect(mapCarrierStatus('Pickup Scheduled')).toBe('PICKUP_SCHEDULED');
+    expect(mapCarrierStatus('Shipped')).toBe('IN_TRANSIT');
+    expect(mapCarrierStatus('Canceled')).toBe('CANCELLED');
+    expect(mapCarrierStatus('Something new')).toBeNull();
+
+    const p = await product(500, 10);
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
+
+    const makeAdmin = async (email: string, permissions: string[], allowedStores: string[] = []) => {
+      const role = await request(app.server).post('/api/admin/roles').set(auth()).send({ name: `Role ${email}`, permissions }).expect(201);
+      await request(app.server)
+        .post('/api/admin/users')
+        .set(auth())
+        .send({ name: 'Ops', email, password: 'Operator123!', roleId: role.body.data.id, allowedStores })
+        .expect(201);
+      const login = await request(app.server).post('/api/admin/auth/login').send({ email, password: 'Operator123!' }).expect(200);
+      return { Authorization: `Bearer ${login.body.data.accessToken}` };
+    };
+
+    const reader = await makeAdmin('reader@dzone.test', ['orders.read']);
+    await request(app.server).get(`/api/admin/orders/${orders[0].id}/shipment`).set(reader).expect(200);
+    await request(app.server).post(`/api/admin/orders/${orders[0].id}/shipment`).set(reader).send({}).expect(403);
+
+    const decore = await makeAdmin('decore@dzone.test', ['orders.read', 'orders.update'], ['dream-decore']);
+    await request(app.server).post(`/api/admin/orders/${orders[0].id}/shipment`).set(decore).send({}).expect(403);
+    const bulk = await request(app.server).post('/api/admin/orders/shipments/bulk').set(decore).send({ orderIds: [orders[0].id] }).expect(200);
+    expect(bulk.body.data.results[0]).toMatchObject({ ok: false, error: 'Outside your storefronts' });
+  });
+});

@@ -365,6 +365,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       orderStatus: row.orderStatus as OrderStatus,
       courier: row.courier,
       awb: row.awb,
+      trackingUrl: row.trackingUrl ?? null,
       currentStage: row.currentStage,
       trackingStages: (row.trackingStages as TrackingStage[] | null) ?? null,
       cancelReason: row.cancelReason,

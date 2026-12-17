@@ -20,6 +20,7 @@ import {
   updateOrderStatusBodySchema,
 } from './dto';
 import { invoiceBlocker, renderInvoicePdf } from './invoice';
+import { registerShippingRoutes } from './shippingRoutes';
 
 const adminOrdersController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
@@ -27,6 +28,8 @@ const adminOrdersController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', storeScopeGuard({ loadRecordStores: orderStores(fastify) }));
 
   const requireRefund = requirePermission('orders.refund');
+
+  registerShippingRoutes(fastify);
 
   fastify.get(
     '/',

@@ -94,6 +94,11 @@ export interface ProductEntity {
   colors: string[];
   weight: string | null;
   dimensions: ProductDimensions | null;
+  /** Packed weight in grams, for courier booking. */
+  shippingWeightGrams: number | null;
+  packageLengthCm: number | null;
+  packageWidthCm: number | null;
+  packageHeightCm: number | null;
   seoTitle: string | null;
   seoDescription: string | null;
   rating: number;

@@ -41,6 +41,8 @@ export function mapRefund(row: RefundRow): RefundEntity {
       : [],
     restocked: row.restocked,
     gatewayRefundId: row.gatewayRefundId,
+    gatewayStatus: row.gatewayStatus,
+    gatewayStatusAt: row.gatewayStatusAt,
     reference: row.reference,
     note: row.note,
     requestedById: row.requestedById,
@@ -94,6 +96,21 @@ export class RefundRepository implements IRefundRepository {
       include: REFUND_INCLUDE,
     });
     return rows.map(mapRefund);
+  }
+
+  async recordGatewayStatus(
+    gatewayRefundId: string,
+    status: string,
+  ): Promise<{ refund: RefundEntity; changed: boolean } | null> {
+    const existing = await prisma.refund.findUnique({ where: { gatewayRefundId } });
+    if (!existing) return null;
+    const changed = existing.gatewayStatus !== status;
+    const row = await prisma.refund.update({
+      where: { gatewayRefundId },
+      data: changed ? { gatewayStatus: status, gatewayStatusAt: new Date() } : {},
+      include: REFUND_INCLUDE,
+    });
+    return { refund: mapRefund(row), changed };
   }
 
   async findByGatewayRefundId(

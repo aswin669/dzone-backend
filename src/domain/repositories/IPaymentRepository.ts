@@ -26,4 +26,7 @@ export interface IPaymentRepository {
     tx: PrismaTransactionClient,
   ): Promise<boolean>;
   recordFailure(gatewayOrderId: string, reason: string): Promise<void>;
+  /** Unpaid gateway orders created in [from, to), oldest first. */
+  findUnpaidCreatedBetween(from: Date, to: Date, limit: number): Promise<PaymentEntity[]>;
+  findUnpaidByCheckout(checkoutId: string): Promise<PaymentEntity[]>;
 }

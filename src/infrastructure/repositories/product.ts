@@ -77,6 +77,10 @@ function mapProduct(row: ProductWithRelations): ProductEntity {
     colors: row.colors,
     weight: row.weight,
     dimensions: (row.dimensions as ProductDimensions | null) ?? null,
+    shippingWeightGrams: row.shippingWeightGrams ?? null,
+    packageLengthCm: row.packageLengthCm == null ? null : Number(row.packageLengthCm),
+    packageWidthCm: row.packageWidthCm == null ? null : Number(row.packageWidthCm),
+    packageHeightCm: row.packageHeightCm == null ? null : Number(row.packageHeightCm),
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
     rating: row.rating,
@@ -397,6 +401,10 @@ export class ProductRepository implements IProductRepository {
         dimensions: data.dimensions
           ? (data.dimensions as Prisma.InputJsonValue)
           : Prisma.JsonNull,
+        shippingWeightGrams: data.shippingWeightGrams ?? null,
+        packageLengthCm: data.packageLengthCm ?? null,
+        packageWidthCm: data.packageWidthCm ?? null,
+        packageHeightCm: data.packageHeightCm ?? null,
         seoTitle: data.seoTitle ?? null,
         seoDescription: data.seoDescription ?? null,
         ...(data.variants && data.variants.length > 0
@@ -477,6 +485,10 @@ export class ProductRepository implements IProductRepository {
         ? (data.dimensions as Prisma.InputJsonValue)
         : Prisma.JsonNull;
     }
+    if (data.shippingWeightGrams !== undefined) updateData.shippingWeightGrams = data.shippingWeightGrams;
+    if (data.packageLengthCm !== undefined) updateData.packageLengthCm = data.packageLengthCm;
+    if (data.packageWidthCm !== undefined) updateData.packageWidthCm = data.packageWidthCm;
+    if (data.packageHeightCm !== undefined) updateData.packageHeightCm = data.packageHeightCm;
     if (data.seoTitle !== undefined) updateData.seoTitle = data.seoTitle;
     if (data.seoDescription !== undefined) {
       updateData.seoDescription = data.seoDescription;

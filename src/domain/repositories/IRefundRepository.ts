@@ -20,6 +20,11 @@ export interface IRefundRepository {
   findById(id: string, tx?: PrismaTransactionClient): Promise<RefundEntity | null>;
   findByOrder(orderId: string, tx?: PrismaTransactionClient): Promise<RefundEntity[]>;
   findByGatewayRefundId(gatewayRefundId: string): Promise<RefundEntity | null>;
+  /** Stores what a refund webhook reported; `changed` is false for a repeat. */
+  recordGatewayStatus(
+    gatewayRefundId: string,
+    status: string,
+  ): Promise<{ refund: RefundEntity; changed: boolean } | null>;
   /**
    * Moves a refund from one status to another only if it is still in `from`.
    * Returns false when another request changed it first.

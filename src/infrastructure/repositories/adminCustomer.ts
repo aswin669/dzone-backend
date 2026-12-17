@@ -180,6 +180,7 @@ export class AdminCustomerRepository implements IAdminCustomerRepository {
         orderStatus: o.orderStatus as OrderStatus,
         courier: o.courier,
         awb: o.awb,
+        trackingUrl: o.trackingUrl,
         currentStage: o.currentStage,
         trackingStages: (o.trackingStages as TrackingStage[] | null) ?? null,
         cancelReason: o.cancelReason,

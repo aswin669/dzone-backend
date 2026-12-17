@@ -57,6 +57,7 @@ export interface UpdateOrderTrackingData {
   paymentStatus?: PaymentStatus;
   courier?: string | null;
   awb?: string | null;
+  trackingUrl?: string | null;
   currentStage?: number;
   trackingStages?: TrackingStage[] | null;
 }
@@ -105,6 +106,11 @@ export interface IOrderRepository {
   ): Promise<OrderEntity | null>;
   /** Locks the order row for the rest of the transaction. */
   lockById(id: string, tx: PrismaTransactionClient): Promise<OrderEntity | null>;
+  /** ONLINE orders still unpaid and not cancelled, placed before `before`. */
+  findExpiredUnpaidOnline(
+    before: Date,
+    limit: number,
+  ): Promise<Array<{ id: string; checkoutId: string | null; orderNumber: string }>>;
   findByCheckout(
     checkoutId: string,
     tx?: PrismaTransactionClient,

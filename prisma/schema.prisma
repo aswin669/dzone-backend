@@ -213,41 +213,46 @@ model Category {
 }
 
 model Product {
-  id             String        @id @default(cuid())
-  store          StoreType?
-  stores         StoreType[]   @default([])
-  categoryId     String
-  category       Category      @relation("ProductCategory", fields: [categoryId], references: [id], onDelete: Restrict)
+  id                  String        @id @default(cuid())
+  store               StoreType?
+  stores              StoreType[]   @default([])
+  categoryId          String
+  category            Category      @relation("ProductCategory", fields: [categoryId], references: [id], onDelete: Restrict)
   /// Display name of the subcategory, kept in sync with subcategoryRef.name.
-  subcategory    String?
-  subcategoryId  String?
-  subcategoryRef Category?     @relation("ProductSubcategory", fields: [subcategoryId], references: [id], onDelete: Restrict)
-  name           String
-  slug           String        @unique
-  sku            String        @unique
-  price          Decimal       @db.Decimal(12, 2)
-  oldPrice       Decimal?      @db.Decimal(12, 2)
-  discount       Int?
-  stock          Int           @default(0)
-  status         ProductStatus @default(Active)
-  isFeatured     Boolean       @default(false)
-  isBestseller   Boolean       @default(false)
-  isNewArrival   Boolean       @default(false)
-  tag            String?
-  image          String
-  gallery        String[]      @default([])
-  description    String?
-  specs          Json?
-  sizes          String[]      @default([])
-  colors         String[]      @default([])
-  weight         String?
-  dimensions     Json?
-  seoTitle       String?
-  seoDescription String?
-  rating         Float         @default(0)
-  ratingCount    Int           @default(0)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  subcategory         String?
+  subcategoryId       String?
+  subcategoryRef      Category?     @relation("ProductSubcategory", fields: [subcategoryId], references: [id], onDelete: Restrict)
+  name                String
+  slug                String        @unique
+  sku                 String        @unique
+  price               Decimal       @db.Decimal(12, 2)
+  oldPrice            Decimal?      @db.Decimal(12, 2)
+  discount            Int?
+  stock               Int           @default(0)
+  status              ProductStatus @default(Active)
+  isFeatured          Boolean       @default(false)
+  isBestseller        Boolean       @default(false)
+  isNewArrival        Boolean       @default(false)
+  tag                 String?
+  image               String
+  gallery             String[]      @default([])
+  description         String?
+  specs               Json?
+  sizes               String[]      @default([])
+  colors              String[]      @default([])
+  weight              String?
+  dimensions          Json?
+  /// Packed weight for courier booking, in grams.
+  shippingWeightGrams Int?
+  packageLengthCm     Decimal?      @db.Decimal(8, 1)
+  packageWidthCm      Decimal?      @db.Decimal(8, 1)
+  packageHeightCm     Decimal?      @db.Decimal(8, 1)
+  seoTitle            String?
+  seoDescription      String?
+  rating              Float         @default(0)
+  ratingCount         Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
   variants           ProductVariant[]
   inventoryMovements InventoryMovement[]
@@ -301,6 +306,8 @@ model Order {
   orderStatus     OrderStatus   @default(CONFIRMED)
   courier         String?
   awb             String?
+  /// Public tracking page for the parcel, set when a shipment is booked.
+  trackingUrl     String?
   currentStage    Int           @default(1)
   trackingStages  Json?
   cancelReason    String?
@@ -317,6 +324,7 @@ model Order {
   couponRedemption    CouponRedemption?
   inventoryMovements  InventoryMovement[]
   affiliateCommission AffiliateCommission?
+  shipments           Shipment[]
 
   @@index([checkoutId])
   @@index([couponId])
@@ -424,6 +432,9 @@ model Refund {
   restockItems    Json?
   restocked       Boolean       @default(false)
   gatewayRefundId String?       @unique
+  /// Gateway-side outcome from refund webhooks: pending, processed or failed.
+  gatewayStatus   String?
+  gatewayStatusAt DateTime?
   reference       String?
   note            String?
   requestedById   String?
@@ -576,6 +587,7 @@ model AdminUser {
   applicationsReviewed InfluencerApplication[]      @relation("ApplicationReviewer")
   applicationEvents    InfluencerApplicationEvent[] @relation("ApplicationEventAdmin")
   applicationNotes     InfluencerApplicationNote[]  @relation("ApplicationNoteAdmin")
+  shipmentsCreated     Shipment[]                   @relation("ShipmentCreatedBy")
 
   @@index([roleId, status])
   @@map("admin_users")
@@ -600,6 +612,8 @@ model StoreSettings {
   notifications         Json?
   socialLinks           Json?
   affiliateConfig       Json?
+  /// { defaultPackage: { weightGrams, lengthCm, widthCm, heightCm } }
+  shippingConfig        Json?
   updatedAt             DateTime  @updatedAt
 
   @@map("store_settings")
@@ -1112,4 +1126,80 @@ model EmailLog {
   @@index([status, createdAt])
   @@index([refType, refId])
   @@map("email_logs")
+}
+
+enum ShipmentStatus {
+  /// Order pushed to the carrier platform, no courier yet.
+  CREATED
+  AWB_ASSIGNED
+  PICKUP_SCHEDULED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  /// Delivery attempt failed; the courier will retry or return it.
+  UNDELIVERED
+  RTO_INITIATED
+  RTO_DELIVERED
+  CANCELLED
+  LOST
+}
+
+/// A parcel booked with a carrier platform (Shiprocket) for one order.
+model Shipment {
+  id                 String         @id @default(cuid())
+  orderId            String
+  order              Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  provider           String         @default("SHIPROCKET")
+  providerOrderId    String?
+  providerShipmentId String?        @unique
+  awb                String?        @unique
+  courierId          Int?
+  courierName        String?
+  status             ShipmentStatus @default(CREATED)
+  rawStatus          String?
+  paymentMode        PaymentMethod
+  codAmount          Decimal        @default(0) @db.Decimal(12, 2)
+  weightGrams        Int
+  lengthCm           Decimal        @db.Decimal(8, 1)
+  widthCm            Decimal        @db.Decimal(8, 1)
+  heightCm           Decimal        @db.Decimal(8, 1)
+  freightCharge      Decimal?       @db.Decimal(12, 2)
+  labelUrl           String?
+  manifestUrl        String?
+  invoiceUrl         String?
+  estimatedDelivery  DateTime?
+  pickupScheduledAt  DateTime?
+  pickedUpAt         DateTime?
+  deliveredAt        DateTime?
+  cancelledAt        DateTime?
+  lastEventAt        DateTime?
+  lastPolledAt       DateTime?
+  createdById        String?
+  createdBy          AdminUser?     @relation("ShipmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  events ShipmentEvent[]
+
+  @@index([orderId])
+  @@index([status, lastEventAt])
+  @@map("shipments")
+}
+
+model ShipmentEvent {
+  id          String         @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status      ShipmentStatus
+  rawStatus   String
+  location    String?
+  description String?
+  occurredAt  DateTime
+  source      String
+  createdAt   DateTime       @default(now())
+
+  @@unique([shipmentId, rawStatus, occurredAt])
+  @@index([shipmentId, occurredAt])
+  @@map("shipment_events")
 }

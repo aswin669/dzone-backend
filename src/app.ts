@@ -47,6 +47,7 @@ import storefrontAffiliateRoutes from './routes/storefront/affiliate/controller'
 import adminAffiliateRoutes from './routes/admin/affiliate/controller';
 import storefrontApplicationsRoutes from './routes/storefront/affiliate/applications';
 import adminInfluencerApplicationsRoutes from './routes/admin/influencerApplications/controller';
+import { logisticsWebhookController, storefrontShippingController } from './routes/storefront/shipping/controller';
 import rateLimit from '@fastify/rate-limit';
 import storefrontProductRoutes from './routes/storefront/products';
 import storefrontReviewsRoutes from './routes/storefront/reviews';
@@ -198,6 +199,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   await fastify.register(storefrontProductRoutes, { prefix: '/api/products' });
   await fastify.register(storefrontOrderRoutes, { prefix: '/api/orders' });
+  await fastify.register(storefrontShippingController, { prefix: '/api/shipping' });
+  await fastify.register(logisticsWebhookController, { prefix: '/api/logistics' });
   await fastify.register(storefrontPaymentRoutes, { prefix: '/api/payments' });
   await fastify.register(storefrontAffiliateRoutes, { prefix: '/api/affiliate' });
   await fastify.register(adminAffiliateRoutes, { prefix: '/api/admin/affiliate' });
@@ -221,6 +224,52 @@ export async function buildApp(): Promise<FastifyInstance> {
           .catch((err) => fastify.log.error(err, 'affiliate approval job failed'));
       fastify.addHook('onReady', async () => {
         void run();
+        timer = setInterval(run, minutes * 60_000);
+        timer.unref();
+      });
+      fastify.addHook('onClose', async () => {
+        if (timer) clearInterval(timer);
+      });
+    }
+  }
+
+  // Payments: capture gateway orders paid without a webhook, and cancel
+  // ONLINE orders left unpaid past PAYMENT_WINDOW_MINUTES (stock returns).
+  if (process.env.NODE_ENV !== 'test') {
+    const minutes = Number(process.env.PAYMENT_RECONCILE_INTERVAL_MINUTES ?? 10);
+    if (Number.isFinite(minutes) && minutes > 0) {
+      let timer: NodeJS.Timeout | null = null;
+      const run = () =>
+        fastify.di.paymentService
+          .reconcile()
+          .then((r) => {
+            if (r.captured || r.expired) fastify.log.info(r, 'payments reconciled');
+          })
+          .catch((err) => fastify.log.error(err, 'payment reconciliation failed'));
+      fastify.addHook('onReady', async () => {
+        timer = setInterval(run, minutes * 60_000);
+        timer.unref();
+      });
+      fastify.addHook('onClose', async () => {
+        if (timer) clearInterval(timer);
+      });
+    }
+  }
+
+  // Shipping: re-check parcels with no courier update for 6 hours, in case a
+  // tracking webhook was missed.
+  if (process.env.NODE_ENV !== 'test') {
+    const minutes = Number(process.env.SHIPPING_POLL_INTERVAL_MINUTES ?? 60);
+    if (Number.isFinite(minutes) && minutes > 0) {
+      let timer: NodeJS.Timeout | null = null;
+      const run = () =>
+        fastify.di.shippingService
+          .pollStale()
+          .then((n) => {
+            if (n > 0) fastify.log.info({ updated: n }, 'shipments updated from tracking poll');
+          })
+          .catch((err) => fastify.log.error(err, 'shipment tracking poll failed'));
+      fastify.addHook('onReady', async () => {
         timer = setInterval(run, minutes * 60_000);
         timer.unref();
       });

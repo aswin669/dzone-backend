@@ -47,8 +47,25 @@ interface RazorpayWebhookBody {
         error_description?: string;
       };
     };
+    refund?: {
+      entity?: {
+        id?: string;
+        payment_id?: string;
+        amount?: number;
+        status?: string;
+      };
+    };
   };
 }
+
+export interface ReconcileResult {
+  /** Gateway orders found paid without a webhook. */
+  captured: number;
+  /** Unpaid ONLINE orders cancelled after the payment window. */
+  expired: number;
+}
+
+const MINUTE = 60_000;
 
 export class PaymentService {
   constructor(
@@ -58,6 +75,10 @@ export class PaymentService {
       refundRepo: IRefundRepository;
       gateway: IPaymentGateway;
       auditRepo?: IAuditAndOperationsRepository;
+      /** Cancels an unpaid ONLINE order; supplied by OrderService. */
+      orders?: { expireUnpaidOrder(orderId: string, reason: string): Promise<boolean> };
+      /** Minutes an ONLINE order may stay unpaid before it is cancelled. */
+      paymentWindowMinutes?: number;
     },
   ) {}
 
@@ -175,6 +196,9 @@ export class PaymentService {
       throw new BadRequestError('Invalid webhook body');
     }
     const event = body.event ?? 'unknown';
+    if (event === 'refund.processed' || event === 'refund.failed') {
+      return this.handleRefundEvent(event, body);
+    }
     const entity = body.payload?.payment?.entity;
     if (!entity?.order_id || !entity.id) {
       return { handled: false, event };
@@ -205,6 +229,100 @@ export class PaymentService {
     }
 
     return { handled: false, event };
+  }
+
+  private async handleRefundEvent(
+    event: 'refund.processed' | 'refund.failed',
+    body: RazorpayWebhookBody,
+  ): Promise<WebhookOutcome> {
+    const refundId = body.payload?.refund?.entity?.id;
+    if (!refundId) return { handled: false, event };
+    const status = event === 'refund.processed' ? 'processed' : 'failed';
+    const result = await this.deps.refundRepo.recordGatewayStatus(refundId, status);
+    if (!result) return { handled: false, event, detail: 'unknown refund' };
+
+    if (status === 'failed' && result.changed) {
+      const order = await this.deps.orderRepo.findById(result.refund.orderId);
+      if (this.deps.auditRepo && order) {
+        await this.deps.auditRepo
+          .createNotification({
+            store: order.store,
+            type: 'ORDER',
+            title: `Refund failed for ${order.orderNumber}`,
+            message: `Razorpay could not complete refund ${refundId} of ${result.refund.amount}. The customer has not been paid back; refund them another way and note the reference.`,
+            link: `/admin/orders/${order.id}`,
+          })
+          .catch(() => {});
+      }
+    }
+    return { handled: true, event };
+  }
+
+  /**
+   * Safety net for missed webhooks and abandoned payments:
+   * 1. asks the gateway about recent unpaid gateway orders and captures any
+   *    that were paid;
+   * 2. cancels ONLINE orders unpaid after the payment window, checking the
+   *    gateway first so a late payment is never thrown away.
+   * Does nothing while the gateway is not configured.
+   */
+  async reconcile(now: Date = new Date()): Promise<ReconcileResult> {
+    const result: ReconcileResult = { captured: 0, expired: 0 };
+    if (!this.deps.gateway.isConfigured()) return result;
+
+    const windowMin = this.deps.paymentWindowMinutes ?? 60;
+    const recent = await this.deps.paymentRepo.findUnpaidCreatedBetween(
+      new Date(now.getTime() - (windowMin + 24 * 60) * MINUTE),
+      new Date(now.getTime() - 2 * MINUTE),
+      100,
+    );
+    for (const payment of recent) {
+      if (await this.captureIfPaid(payment)) result.captured += 1;
+    }
+
+    if (!this.deps.orders || windowMin <= 0) return result;
+    const expired = await this.deps.orderRepo.findExpiredUnpaidOnline(
+      new Date(now.getTime() - windowMin * MINUTE),
+      100,
+    );
+    const checked = new Map<string, boolean>();
+    for (const order of expired) {
+      const checkoutId = order.checkoutId;
+      if (checkoutId && !checked.has(checkoutId)) {
+        let paid = false;
+        try {
+          for (const p of await this.deps.paymentRepo.findUnpaidByCheckout(checkoutId)) {
+            if (await this.captureIfPaid(p)) {
+              paid = true;
+              result.captured += 1;
+            }
+          }
+        } catch {
+          // Gateway unreachable: try again on the next run rather than cancel.
+          checked.set(checkoutId, true);
+          continue;
+        }
+        checked.set(checkoutId, paid);
+      }
+      if (checkoutId && checked.get(checkoutId)) continue;
+      const cancelled = await this.deps.orders.expireUnpaidOrder(
+        order.id,
+        `Payment not received within ${windowMin} minutes`,
+      );
+      if (cancelled) result.expired += 1;
+    }
+    return result;
+  }
+
+  /** True when the gateway reports a captured payment that we now recorded. */
+  private async captureIfPaid(payment: PaymentEntity): Promise<boolean> {
+    const attempts = await this.deps.gateway.fetchOrderPayments(payment.gatewayOrderId);
+    const captured = attempts.find(
+      (a) => a.status === 'captured' && a.amount === toPaise(payment.amount),
+    );
+    if (!captured) return false;
+    await this.capture(payment, captured.id);
+    return true;
   }
 
   /**

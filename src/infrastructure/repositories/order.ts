@@ -80,6 +80,7 @@ function mapOrder(row: OrderWithItems): OrderEntity {
     orderStatus: row.orderStatus as OrderStatus,
     courier: row.courier,
     awb: row.awb,
+    trackingUrl: row.trackingUrl,
     currentStage: row.currentStage,
     trackingStages: (row.trackingStages as TrackingStage[] | null) ?? null,
     cancelReason: row.cancelReason,
@@ -199,6 +200,7 @@ export class OrderRepository implements IOrderRepository {
         paymentStatus: true,
         courier: true,
         awb: true,
+        trackingUrl: true,
         currentStage: true,
         trackingStages: true,
         cancelledAt: true,
@@ -226,6 +228,7 @@ export class OrderRepository implements IOrderRepository {
       paymentStatus: row.paymentStatus as PaymentStatus,
       courier: row.courier,
       awb: row.awb,
+      trackingUrl: row.trackingUrl,
       currentStage: row.currentStage,
       trackingStages: (row.trackingStages as TrackingStage[] | null) ?? null,
       cancelledAt: row.cancelledAt,
@@ -342,6 +345,7 @@ export class OrderRepository implements IOrderRepository {
           : {}),
         ...(data.courier !== undefined ? { courier: data.courier } : {}),
         ...(data.awb !== undefined ? { awb: data.awb } : {}),
+        ...(data.trackingUrl !== undefined ? { trackingUrl: data.trackingUrl } : {}),
         ...(data.currentStage !== undefined
           ? { currentStage: data.currentStage }
           : {}),
@@ -403,6 +407,23 @@ export class OrderRepository implements IOrderRepository {
       include: { items: true },
     });
     return mapOrder(row);
+  }
+
+  async findExpiredUnpaidOnline(
+    before: Date,
+    limit: number,
+  ): Promise<Array<{ id: string; checkoutId: string | null; orderNumber: string }>> {
+    return prisma.order.findMany({
+      where: {
+        paymentMethod: 'ONLINE',
+        paymentStatus: 'PENDING',
+        orderStatus: { not: 'CANCELLED' },
+        createdAt: { lt: before },
+      },
+      select: { id: true, checkoutId: true, orderNumber: true },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+    });
   }
 
   async lockById(
