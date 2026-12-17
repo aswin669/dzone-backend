@@ -15,6 +15,8 @@ export interface CourierOption {
 
 export interface ProviderOrderInput {
   orderNumber: string;
+  /** Storefront name, shown as the seller on the Shiprocket order. */
+  storeName?: string | null;
   orderDate: Date;
   customerName: string;
   customerEmail: string;

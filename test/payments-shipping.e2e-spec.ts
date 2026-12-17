@@ -334,6 +334,10 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     const p = await product(500, 10);
     const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
     await book(orders[0].id, 2);
+    // ₹500 item + ₹99 delivery, COD: items 500 + shipping 99 = the 599 collected.
+    const booked = jest.mocked(provider().createOrder).mock.calls.at(-1)![0];
+    expect(booked).toMatchObject({ subTotal: 500, shippingCharges: 99, storeName: expect.stringMatching(/dream moto/i) });
+    expect(booked.items[0].sellingPrice).toBe(500);
     const cancel = jest.spyOn(provider(), 'cancel').mockResolvedValue();
 
     await request(app.server)

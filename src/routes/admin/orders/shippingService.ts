@@ -20,6 +20,12 @@ import {
 } from '../../../utils/errors';
 
 const DAY_MS = 86_400_000;
+const STORE_NAMES: Record<string, string> = {
+  'd-zone': 'D-Zone',
+  'dream-moto': 'Dream Moto',
+  'dream-decore': 'Decore Dreams',
+};
+
 export const DEFAULT_PACKAGE: PackageDims = { weightGrams: 500, lengthCm: 20, widthCm: 15, heightCm: 10 };
 
 /** Carrier status text (Shiprocket labels vary) to our status; null when unknown. */
@@ -293,6 +299,7 @@ export class ShippingService {
       const booked = await this.deps.provider.createOrder({
         // Shiprocket refuses a repeated order id, so re-shipments get a suffix.
         orderNumber: previous > 0 ? `${order.orderNumber}-R${previous}` : order.orderNumber,
+        storeName: (await this.deps.settingsRepo.findByStore(order.store))?.storeName ?? STORE_NAMES[order.store] ?? order.store,
         orderDate: order.createdAt,
         customerName: order.customerName,
         customerEmail: order.customerEmail,
@@ -307,8 +314,10 @@ export class ShippingService {
         },
         items: await this.lineItems(order),
         paymentMethod: order.paymentMethod,
-        subTotal: order.total,
-        shippingCharges: 0,
+        // Items add up to the total less delivery; with the delivery charge on
+        // top this is exactly what a COD courier collects.
+        subTotal: Number(Math.max(0, order.total - order.shippingFee).toFixed(2)),
+        shippingCharges: Math.min(order.shippingFee, order.total),
         totalDiscount: 0,
         weightKg: pkg.weightGrams / 1000,
         lengthCm: pkg.lengthCm,

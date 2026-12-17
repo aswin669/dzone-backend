@@ -140,6 +140,9 @@ export class ShiprocketClient implements IShippingProvider {
           units: i.units,
           selling_price: i.sellingPrice,
         })),
+        ...(input.storeName
+          ? { reseller_name: input.storeName.slice(0, 100), comment: `${input.storeName} order ${input.orderNumber}`.slice(0, 200) }
+          : {}),
         payment_method: input.paymentMethod === 'COD' ? 'COD' : 'Prepaid',
         shipping_charges: input.shippingCharges,
         total_discount: input.totalDiscount,
