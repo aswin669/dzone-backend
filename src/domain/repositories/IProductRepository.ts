@@ -3,6 +3,7 @@ import type {
   PaginatedResult,
   ProductDimensions,
   ProductEntity,
+  ProductPlacementInput,
   ProductSort,
   ProductStatus,
   ProductVariantEntity,
@@ -180,6 +181,13 @@ export interface IProductRepository {
    * deals there and removes it from those storefronts' flash sales. The
    * product row itself is untouched.
    */
+  /** Replaces the product's per-storefront categories with exactly these. */
+  setPlacements(
+    productId: string,
+    placements: ProductPlacementInput[],
+    tx?: PrismaTransactionClient,
+  ): Promise<void>;
+
   detachFromStorefronts(
     productId: string,
     stores: StoreSlug[],

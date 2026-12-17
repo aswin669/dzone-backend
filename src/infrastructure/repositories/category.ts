@@ -17,30 +17,41 @@ import type {
   CategoryStoreImpact,
   StoreSlug,
 } from '../../domain/types/catalog';
+import { countProductsByCategory, inCategory } from './productPlacement';
 import { resolveStoresFromRow, toPrismaStore } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
-type CategoryCounts = { products?: number; subcategoryProducts?: number };
-
 type CategoryRow = Category & {
-  _count?: CategoryCounts;
-  children?: Array<Category & { _count?: CategoryCounts }>;
+  children?: Category[];
 };
+
+type Counts = Map<string, number>;
+
+interface CountOpts {
+  store?: StoreSlug;
+  onlyActive?: boolean;
+}
+
+/** Product counts for these rows and their children, per placement. */
+async function loadCounts(
+  rows: CategoryRow[],
+  opts: CountOpts,
+  tx?: PrismaTransactionClient,
+): Promise<Counts> {
+  const ids = rows.flatMap((r) => [r.id, ...(r.children?.map((c) => c.id) ?? [])]);
+  return countProductsByCategory(tx ?? prisma, ids, opts);
+}
 
 const ORDER: Prisma.CategoryOrderByWithRelationInput[] = [
   { sortOrder: 'asc' },
   { name: 'asc' },
 ];
 
-function mapCategory(row: CategoryRow): CategoryEntity {
+function mapCategory(row: CategoryRow, counts: Counts): CategoryEntity {
   const stores = resolveStoresFromRow(row.stores, row.store);
-  // A top-level category counts products filed under it; a subcategory
-  // counts products that use it as their subcategory.
-  const count = row.parentId
-    ? row._count?.subcategoryProducts
-    : row._count?.products;
-  const children = row.children?.map((c) => mapCategory(c));
+  const count = counts.get(row.id) ?? 0;
+  const children = row.children?.map((c) => mapCategory(c, counts));
 
   return {
     id: row.id,
@@ -60,45 +71,20 @@ function mapCategory(row: CategoryRow): CategoryEntity {
     seoDescription: row.seoDescription,
     parentId: row.parentId,
     ...(children ? { children } : {}),
-    ...(count !== undefined ? { productCount: count } : {}),
+    productCount: count,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
-/** Builds the `include` that loads counts and (filtered) children. */
-function buildInclude(opts: {
-  store?: StoreSlug;
-  onlyVisible?: boolean;
-  onlyActiveProductsCount?: boolean;
-}) {
-  const productWhere: Prisma.ProductWhereInput | undefined =
-    opts.onlyActiveProductsCount
-      ? {
-          status: PrismaProductStatus.Active,
-          ...(opts.store ? { stores: { has: toPrismaStore(opts.store) } } : {}),
-        }
-      : undefined;
-
+/** Builds the `include` that loads (filtered) children. */
+function buildInclude(opts: { onlyVisible?: boolean }) {
   return {
-    _count: {
-      select: {
-        products: productWhere ? { where: productWhere } : true,
-        subcategoryProducts: productWhere ? { where: productWhere } : true,
-      },
-    },
     children: {
       where: opts.onlyVisible
         ? { status: PrismaCategoryStatus.Active, isVisible: true }
         : undefined,
       orderBy: ORDER,
-      include: {
-        _count: {
-          select: {
-            subcategoryProducts: productWhere ? { where: productWhere } : true,
-          },
-        },
-      },
     },
   } satisfies Prisma.CategoryInclude;
 }
@@ -134,7 +120,11 @@ export class CategoryRepository implements ICategoryRepository {
       orderBy: ORDER,
       include: buildInclude(filter),
     });
-    return rows.map(mapCategory);
+    const counts = await loadCounts(rows, {
+      store: filter.store,
+      onlyActive: filter.onlyActiveProductsCount,
+    });
+    return rows.map((r) => mapCategory(r, counts));
   }
 
   async findById(
@@ -146,7 +136,11 @@ export class CategoryRepository implements ICategoryRepository {
       where: { id },
       include: buildInclude({}),
     });
-    return row ? mapCategory(row) : null;
+    return row ? this.one(row, {}, tx) : null;
+  }
+
+  private async one(row: CategoryRow, opts: CountOpts, tx?: PrismaTransactionClient) {
+    return mapCategory(row, await loadCounts([row], opts, tx));
   }
 
   async findBySlug(
@@ -155,7 +149,7 @@ export class CategoryRepository implements ICategoryRepository {
   ): Promise<CategoryEntity | null> {
     const client = tx ?? prisma;
     const row = await client.category.findUnique({ where: { slug } });
-    return row ? mapCategory(row) : null;
+    return row ? this.one(row, {}, tx) : null;
   }
 
   async findActiveBySlug(
@@ -176,13 +170,9 @@ export class CategoryRepository implements ICategoryRepository {
 
     const row = await prisma.category.findFirst({
       where,
-      include: buildInclude({
-        store,
-        onlyVisible: true,
-        onlyActiveProductsCount: true,
-      }),
+      include: buildInclude({ onlyVisible: true }),
     });
-    return row ? mapCategory(row) : null;
+    return row ? this.one(row, { store, onlyActive: true }) : null;
   }
 
   async findChildByName(
@@ -197,7 +187,7 @@ export class CategoryRepository implements ICategoryRepository {
         name: { equals: name.trim(), mode: 'insensitive' },
       },
     });
-    return row ? mapCategory(row) : null;
+    return row ? this.one(row, {}, tx) : null;
   }
 
   async countProducts(
@@ -206,7 +196,7 @@ export class CategoryRepository implements ICategoryRepository {
   ): Promise<number> {
     const client = tx ?? prisma;
     return client.product.count({
-      where: { OR: [{ categoryId }, { subcategoryId: categoryId }] },
+      where: inCategory({ id: categoryId }),
     });
   }
 
@@ -236,7 +226,7 @@ export class CategoryRepository implements ICategoryRepository {
       },
       include: buildInclude({}),
     });
-    return mapCategory(row);
+    return this.one(row, {}, tx);
   }
 
   async update(
@@ -272,7 +262,7 @@ export class CategoryRepository implements ICategoryRepository {
       data: updateData,
       include: buildInclude({}),
     });
-    return mapCategory(row);
+    return this.one(row, {}, tx);
   }
 
   async updateStatus(
@@ -284,7 +274,7 @@ export class CategoryRepository implements ICategoryRepository {
       data: { status: status as PrismaCategoryStatus },
       include: buildInclude({}),
     });
-    return mapCategory(row);
+    return this.one(row, {});
   }
 
   async delete(id: string, tx?: PrismaTransactionClient): Promise<void> {
@@ -338,12 +328,9 @@ export class CategoryRepository implements ICategoryRepository {
     store: StoreSlug,
   ): Promise<CategoryStoreImpact> {
     const prismaStore = toPrismaStore(store);
-    const inCategory: Prisma.ProductWhereInput[] = [
-      { categoryId },
-      { subcategoryId: categoryId },
-    ];
+    const filed = inCategory({ id: categoryId }, store);
     const base: Prisma.ProductWhereInput = {
-      OR: inCategory,
+      ...filed,
       stores: { has: prismaStore },
     };
 
@@ -355,7 +342,7 @@ export class CategoryRepository implements ICategoryRepository {
         }),
         prisma.product.count({
           where: {
-            OR: inCategory,
+            ...filed,
             status: PrismaProductStatus.Active,
             stores: { equals: [prismaStore] },
           },

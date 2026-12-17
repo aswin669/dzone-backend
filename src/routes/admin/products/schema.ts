@@ -34,6 +34,22 @@ export const productEntitySchema = {
     },
     subcategoryId: { type: ['string', 'null'] },
     subcategory: { type: ['string', 'null'] },
+    placements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          store: { type: 'string' },
+          categoryId: { type: 'string' },
+          category: {
+            type: 'object',
+            properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' } },
+          },
+          subcategoryId: { type: ['string', 'null'] },
+          subcategory: { type: ['string', 'null'] },
+        },
+      },
+    },
     name: { type: 'string' },
     slug: { type: 'string' },
     sku: { type: 'string' },

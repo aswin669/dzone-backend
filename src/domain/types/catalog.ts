@@ -62,10 +62,30 @@ export interface ProductVariantEntity {
   stock: number;
 }
 
+/** Where a product is filed on one storefront. */
+export interface ProductPlacementEntity {
+  store: StoreSlug;
+  categoryId: string;
+  category?: { id: string; name: string; slug: string };
+  subcategoryId: string | null;
+  subcategory: string | null;
+}
+
+/** Category (and optional subcategory) to use on one storefront. */
+export interface ProductPlacementInput {
+  store: StoreSlug;
+  categoryId: string;
+  subcategoryId?: string | null;
+}
+
 export interface ProductEntity {
   id: string;
   store: StoreSlug | null;
   stores: StoreSlug[];
+  /**
+   * Main category. On storefront responses for one store, categoryId,
+   * category, subcategoryId and subcategory are that store's placement.
+   */
   categoryId: string;
   category?: {
     id: string;
@@ -74,6 +94,8 @@ export interface ProductEntity {
   };
   subcategoryId: string | null;
   subcategory: string | null;
+  /** One entry per storefront the product is on. */
+  placements: ProductPlacementEntity[];
   name: string;
   slug: string;
   sku: string;

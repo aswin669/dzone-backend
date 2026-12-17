@@ -203,8 +203,10 @@ model Category {
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
-  products            Product[] @relation("ProductCategory")
-  subcategoryProducts Product[] @relation("ProductSubcategory")
+  products            Product[]          @relation("ProductCategory")
+  subcategoryProducts Product[]          @relation("ProductSubcategory")
+  placements          ProductPlacement[] @relation("PlacementCategory")
+  subPlacements       ProductPlacement[] @relation("PlacementSubcategory")
 
   @@index([stores], type: Gin)
   @@index([status])
@@ -261,6 +263,9 @@ model Product {
   reviews            Review[]
   wishlist           WishlistItem[]
   cartItems          CartItem[]
+  /// Category (and subcategory) per storefront. A storefront with no row
+  /// falls back to categoryId / subcategoryId above.
+  placements         ProductPlacement[]
 
   @@index([stores], type: Gin)
   @@index([status])
@@ -1202,4 +1207,27 @@ model ShipmentEvent {
   @@unique([shipmentId, rawStatus, occurredAt])
   @@index([shipmentId, occurredAt])
   @@map("shipment_events")
+}
+
+/// Where a product is filed on one storefront: each storefront can use its
+/// own category, so a Dream Moto helmet can sit in "Helmets" on Dream Moto
+/// and in "Riding Gear" on D-Zone. Product.categoryId stays the main one.
+model ProductPlacement {
+  id            String    @id @default(cuid())
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  store         StoreType
+  categoryId    String
+  category      Category  @relation("PlacementCategory", fields: [categoryId], references: [id], onDelete: Restrict)
+  subcategoryId String?
+  subcategory   Category? @relation("PlacementSubcategory", fields: [subcategoryId], references: [id], onDelete: Restrict)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([productId, store])
+  @@index([store, categoryId])
+  @@index([store, subcategoryId])
+  @@index([categoryId])
+  @@index([subcategoryId])
+  @@map("product_placements")
 }

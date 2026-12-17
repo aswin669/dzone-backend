@@ -66,6 +66,20 @@ const baseProductFields = {
   subcategoryId: z.string().cuid().nullable().optional(),
   /** Legacy: subcategory by name. Prefer subcategoryId. */
   subcategory: z.string().trim().min(1).nullable().optional(),
+  /**
+   * Category per storefront (one entry per ticked storefront). A ticked
+   * storefront left out uses categoryId / subcategoryId.
+   */
+  placements: z
+    .array(
+      z.object({
+        store: storeSlugSchema,
+        categoryId: z.string().cuid(),
+        subcategoryId: z.string().cuid().nullable().optional(),
+      }),
+    )
+    .max(3)
+    .optional(),
   name: z.string().trim().min(1).max(200),
   slug: z
     .string()

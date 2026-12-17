@@ -18,22 +18,72 @@ import type {
   PaginatedResult,
   ProductDimensions,
   ProductEntity,
+  ProductPlacementEntity,
+  ProductPlacementInput,
   ProductStatus,
   ProductVariantEntity,
   StoreSlug,
 } from '../../domain/types/catalog';
 import {
+  fromPrismaStore,
   primaryStoreFromRow,
   resolveStoresFromRow,
   toPrismaStore,
 } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
+import {
+  inCategory,
+  inSubcategoryNamed,
+  placementInclude,
+  visibleAnywhere,
+  visibleOnStore,
+} from './productPlacement';
+
+type CategoryRef = { id: string; name: string; slug: string };
 
 type ProductWithRelations = Product & {
-  category?: { id: string; name: string; slug: string };
+  category?: CategoryRef;
   variants?: ProductVariant[];
+  placements?: Array<{
+    store: Product['store'] & {};
+    categoryId: string;
+    subcategoryId: string | null;
+    category?: CategoryRef;
+    subcategory?: CategoryRef | null;
+  }>;
 };
+
+/** Includes used by every product read: main category, variants, placements. */
+const productInclude = {
+  category: { select: { id: true, name: true, slug: true } },
+  variants: true,
+  ...placementInclude,
+} satisfies Prisma.ProductInclude;
+
+/** One placement per storefront; missing rows fall back to the main category. */
+function mapPlacements(row: ProductWithRelations, stores: StoreSlug[]): ProductPlacementEntity[] {
+  const rows = new Map((row.placements ?? []).map((p) => [fromPrismaStore(p.store), p]));
+  return stores.map((store) => {
+    const p = rows.get(store);
+    if (p) {
+      return {
+        store,
+        categoryId: p.categoryId,
+        ...(p.category ? { category: p.category } : {}),
+        subcategoryId: p.subcategoryId,
+        subcategory: p.subcategory?.name ?? null,
+      };
+    }
+    return {
+      store,
+      categoryId: row.categoryId,
+      ...(row.category ? { category: row.category } : {}),
+      subcategoryId: row.subcategoryId,
+      subcategory: row.subcategory,
+    };
+  });
+}
 
 function mapVariant(v: ProductVariant): ProductVariantEntity {
   return {
@@ -47,16 +97,23 @@ function mapVariant(v: ProductVariant): ProductVariantEntity {
   };
 }
 
-function mapProduct(row: ProductWithRelations): ProductEntity {
+/**
+ * `forStore`: a storefront response, where the product's category fields
+ * are those of that storefront's placement.
+ */
+function mapProduct(row: ProductWithRelations, forStore?: StoreSlug): ProductEntity {
   const stores = resolveStoresFromRow(row.stores, row.store);
+  const placements = mapPlacements(row, stores);
+  const here = forStore ? placements.find((p) => p.store === forStore) : undefined;
   return {
     id: row.id,
     store: stores[0] ?? null,
     stores,
-    categoryId: row.categoryId,
-    ...(row.category ? { category: row.category } : {}),
-    subcategoryId: row.subcategoryId,
-    subcategory: row.subcategory,
+    categoryId: here?.categoryId ?? row.categoryId,
+    ...(here?.category ? { category: here.category } : row.category ? { category: row.category } : {}),
+    subcategoryId: here ? here.subcategoryId : row.subcategoryId,
+    subcategory: here ? here.subcategory : row.subcategory,
+    placements,
     name: row.name,
     slug: row.slug,
     sku: row.sku,
@@ -97,19 +154,16 @@ export class ProductRepository implements IProductRepository {
   ): Promise<PaginatedResult<ProductEntity>> {
     const where: Prisma.ProductWhereInput = {};
     if (filter.store) where.stores = { has: toPrismaStore(filter.store) };
-    if (filter.categoryId) where.categoryId = filter.categoryId;
-    if (filter.subcategoryId) where.subcategoryId = filter.subcategoryId;
+    const and: Prisma.ProductWhereInput[] = [];
+    if (filter.categoryId) and.push(inCategory({ id: filter.categoryId }, filter.store));
+    if (filter.subcategoryId) and.push(inCategory({ id: filter.subcategoryId }, filter.store));
     if (filter.stock === 'out') where.stock = 0;
     if (filter.stock === 'in') where.stock = { gt: 0 };
     if (filter.stock === 'low') {
       where.stock = { gt: 0, lte: filter.lowStockThreshold ?? 5 };
     }
-    if (filter.subcategory) {
-      where.subcategory = {
-        equals: filter.subcategory,
-        mode: 'insensitive',
-      };
-    }
+    if (filter.subcategory) and.push(inSubcategoryNamed(filter.subcategory, filter.store));
+    if (and.length) where.AND = and;
     if (filter.status) where.status = filter.status as PrismaProductStatus;
     if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
     if (filter.isBestseller !== undefined) {
@@ -132,7 +186,7 @@ export class ProductRepository implements IProductRepository {
         { slug: { contains: filter.search, mode: 'insensitive' } },
       ];
       if (where.OR) {
-        where.AND = [{ OR: where.OR }, { OR: searchConditions }];
+        where.AND = [...and, { OR: where.OR }, { OR: searchConditions }];
         delete where.OR;
       } else {
         where.OR = searchConditions;
@@ -146,16 +200,13 @@ export class ProductRepository implements IProductRepository {
         skip,
         take: filter.limit,
         orderBy: { createdAt: 'desc' },
-        include: {
-          category: { select: { id: true, name: true, slug: true } },
-          variants: true,
-        },
+        include: productInclude,
       }),
       prisma.product.count({ where }),
     ]);
 
     return {
-      items: rows.map(mapProduct),
+      items: rows.map((r) => mapProduct(r)),
       meta: {
         page: filter.page,
         limit: filter.limit,
@@ -168,48 +219,22 @@ export class ProductRepository implements IProductRepository {
   async findStorefrontMany(
     filter: StorefrontProductFilter,
   ): Promise<PaginatedResult<ProductEntity>> {
-    const categoryWhere: Prisma.CategoryWhereInput = {
-      status: 'Active',
-      isVisible: true,
-    };
-    if (filter.store) {
-      categoryWhere.stores = { has: toPrismaStore(filter.store) };
-    }
-
-    const where: Prisma.ProductWhereInput = {
-      status: PrismaProductStatus.Active,
-      category: categoryWhere,
-    };
-
+    // Visibility, category and subcategory use the storefront's own
+    // placement (see productPlacement.ts).
+    const and: Prisma.ProductWhereInput[] = [
+      filter.store ? visibleOnStore(filter.store) : visibleAnywhere(),
+    ];
     if (filter.category) {
       // `category` may name a top-level category or one of its subcategories.
-      const match: Prisma.CategoryWhereInput[] = [
-        { id: filter.category },
-        { slug: filter.category },
-      ];
-      where.AND = [
-        {
-          OR: [
-            { category: { OR: match } },
-            {
-              subcategoryRef: {
-                OR: match,
-                status: 'Active',
-                isVisible: true,
-              },
-            },
-          ],
-        },
-      ];
+      and.push(
+        inCategory({ OR: [{ id: filter.category }, { slug: filter.category }] }, filter.store, {
+          visibleSubcategory: true,
+        }),
+      );
     }
+    if (filter.subcategory) and.push(inSubcategoryNamed(filter.subcategory, filter.store));
+    const where: Prisma.ProductWhereInput = { AND: and };
 
-    if (filter.store) where.stores = { has: toPrismaStore(filter.store) };
-    if (filter.subcategory) {
-      where.subcategory = {
-        equals: filter.subcategory,
-        mode: 'insensitive',
-      };
-    }
     if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
     if (filter.isBestseller !== undefined) {
       where.isBestseller = filter.isBestseller;
@@ -254,16 +279,13 @@ export class ProductRepository implements IProductRepository {
         skip,
         take: filter.limit,
         orderBy,
-        include: {
-          category: { select: { id: true, name: true, slug: true } },
-          variants: true,
-        },
+        include: productInclude,
       }),
       prisma.product.count({ where }),
     ]);
 
     return {
-      items: rows.map(mapProduct),
+      items: rows.map((r) => mapProduct(r, filter.store)),
       meta: {
         page: filter.page,
         limit: filter.limit,
@@ -278,26 +300,17 @@ export class ProductRepository implements IProductRepository {
     store?: StoreSlug,
   ): Promise<ProductEntity[]> {
     const where: Prisma.ProductWhereInput = {
-      status: PrismaProductStatus.Active,
       isBestseller: true,
-      category: {
-        status: 'Active',
-        isVisible: true,
-        ...(store ? { stores: { has: toPrismaStore(store) } } : {}),
-      },
+      AND: [store ? visibleOnStore(store) : visibleAnywhere()],
     };
-    if (store) where.stores = { has: toPrismaStore(store) };
 
     const rows = await prisma.product.findMany({
       where,
       take: limit,
       orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
-      include: {
-        category: { select: { id: true, name: true, slug: true } },
-        variants: true,
-      },
+      include: productInclude,
     });
-    return rows.map(mapProduct);
+    return rows.map((r) => mapProduct(r, store));
   }
 
   async findById(
@@ -307,10 +320,7 @@ export class ProductRepository implements IProductRepository {
     const client = tx ?? prisma;
     const row = await client.product.findUnique({
       where: { id },
-      include: {
-        category: { select: { id: true, name: true, slug: true } },
-        variants: true,
-      },
+      include: productInclude,
     });
     return row ? mapProduct(row) : null;
   }
@@ -320,24 +330,17 @@ export class ProductRepository implements IProductRepository {
     store?: StoreSlug,
   ): Promise<ProductEntity | null> {
     const where: Prisma.ProductWhereInput = {
-      status: PrismaProductStatus.Active,
-      category: {
-        status: 'Active',
-        isVisible: true,
-        ...(store ? { stores: { has: toPrismaStore(store) } } : {}),
-      },
-      ...(store ? { stores: { has: toPrismaStore(store) } } : {}),
-      OR: [{ id: idOrSlug }, { slug: idOrSlug }],
+      AND: [
+        store ? visibleOnStore(store) : visibleAnywhere(),
+        { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+      ],
     };
 
     const row = await prisma.product.findFirst({
       where,
-      include: {
-        category: { select: { id: true, name: true, slug: true } },
-        variants: true,
-      },
+      include: productInclude,
     });
-    return row ? mapProduct(row) : null;
+    return row ? mapProduct(row, store) : null;
   }
 
   async findBySlug(slug: string): Promise<ProductEntity | null> {
@@ -360,7 +363,7 @@ export class ProductRepository implements IProductRepository {
         variants: true,
       },
     });
-    return rows.map(mapProduct);
+    return rows.map((r) => mapProduct(r));
   }
 
   async create(
@@ -421,10 +424,7 @@ export class ProductRepository implements IProductRepository {
             }
           : {}),
       },
-      include: {
-        category: { select: { id: true, name: true, slug: true } },
-        variants: true,
-      },
+      include: productInclude,
     });
     return mapProduct(row);
   }
@@ -497,10 +497,7 @@ export class ProductRepository implements IProductRepository {
     const row = await client.product.update({
       where: { id },
       data: updateData,
-      include: {
-        category: { select: { id: true, name: true, slug: true } },
-        variants: true,
-      },
+      include: productInclude,
     });
     return mapProduct(row);
   }
@@ -545,6 +542,24 @@ export class ProductRepository implements IProductRepository {
     return mapVariant(row);
   }
 
+  async setPlacements(
+    productId: string,
+    placements: ProductPlacementInput[],
+    tx?: PrismaTransactionClient,
+  ): Promise<void> {
+    const client = tx ?? prisma;
+    await client.productPlacement.deleteMany({ where: { productId } });
+    if (placements.length === 0) return;
+    await client.productPlacement.createMany({
+      data: placements.map((p) => ({
+        productId,
+        store: toPrismaStore(p.store),
+        categoryId: p.categoryId,
+        subcategoryId: p.subcategoryId ?? null,
+      })),
+    });
+  }
+
   async detachFromStorefronts(
     productId: string,
     stores: StoreSlug[],
@@ -576,20 +591,10 @@ export class ProductRepository implements IProductRepository {
     tx?: PrismaTransactionClient,
   ): Promise<boolean> {
     const client = tx ?? prisma;
-    const prismaStore = toPrismaStore(store);
     // Same visibility rule as findStorefrontMany, so a customer can only buy
     // what the storefront actually shows.
     const count = await client.product.count({
-      where: {
-        id: productId,
-        status: PrismaProductStatus.Active,
-        stores: { has: prismaStore },
-        category: {
-          status: 'Active',
-          isVisible: true,
-          stores: { has: prismaStore },
-        },
-      },
+      where: { id: productId, AND: [visibleOnStore(store)] },
     });
     return count > 0;
   }
@@ -624,10 +629,7 @@ export class ProductRepository implements IProductRepository {
           ? { isFeatured: data.isFeatured }
           : {}),
       },
-      include: {
-        category: { select: { id: true, name: true, slug: true } },
-        variants: true,
-      },
+      include: productInclude,
     });
     return mapProduct(row);
   }

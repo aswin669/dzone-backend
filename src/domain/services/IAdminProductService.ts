@@ -6,6 +6,7 @@ import type {
   PaginatedResult,
   ProductDimensions,
   ProductEntity,
+  ProductPlacementInput,
   ProductStatus,
   StoreSlug,
 } from '../types/catalog';
@@ -30,7 +31,10 @@ export interface AdminProductListInput {
 export interface CreateProductInput {
   store?: StoreSlug;
   stores?: StoreSlug[];
+  /** Main category; also used for any ticked storefront without a placement. */
   categoryId: string;
+  /** A category per storefront. */
+  placements?: ProductPlacementInput[];
   subcategoryId?: string | null;
   subcategory?: string | null;
   name: string;
@@ -66,6 +70,8 @@ export interface UpdateProductInput {
   store?: StoreSlug;
   stores?: StoreSlug[];
   categoryId?: string;
+  /** Replaces all per-storefront categories when sent. */
+  placements?: ProductPlacementInput[];
   subcategoryId?: string | null;
   subcategory?: string | null;
   name?: string;

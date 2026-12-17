@@ -19,6 +19,8 @@ import type {
   CategoryEntity,
   PaginatedResult,
   ProductEntity,
+  ProductPlacementEntity,
+  ProductPlacementInput,
   ProductStatus,
   StoreSlug,
 } from '../../../domain/types/catalog';
@@ -58,6 +60,22 @@ function assertPublishable(status: ProductStatus, stores: StoreSlug[]): void {
       'Select at least one storefront before publishing, or save the product as Draft',
     );
   }
+}
+
+/**
+ * Placements after a storefront-only change: kept storefronts keep their
+ * category; added ones use the main category (already checked to cover them).
+ */
+function placementsForStores(
+  product: ProductEntity,
+  next: StoreSlug[],
+): ProductPlacementInput[] {
+  return next.map((store) => {
+    const kept = product.placements.find((p) => p.store === store);
+    return kept
+      ? { store, categoryId: kept.categoryId, subcategoryId: kept.subcategoryId }
+      : { store, categoryId: product.categoryId, subcategoryId: product.subcategoryId };
+  });
 }
 
 interface Placement {
@@ -114,11 +132,16 @@ export class AdminProductService implements IAdminProductService {
     assertPublishable(input.status ?? 'Active', stores);
 
     const category = await this.loadTopLevelCategory(input.categoryId);
-    this.assertCategoryCoversStores(category, stores);
     const placement = this.resolveSubcategory(category, input) ?? {
       subcategoryId: null,
       subcategory: null,
     };
+    const placements = await this.resolvePlacements(
+      stores,
+      category,
+      placement,
+      input.placements,
+    );
 
     const existingSlug = await this.productRepo.findBySlug(input.slug);
     if (existingSlug) {
@@ -146,10 +169,11 @@ export class AdminProductService implements IAdminProductService {
       stores: _stores,
       subcategory: _subcategory,
       subcategoryId: _subcategoryId,
+      placements: _placements,
       ...rest
     } = input;
     return runTransaction(async (tx) => {
-      const created = await this.productRepo.create(
+      const inserted = await this.productRepo.create(
         {
           ...rest,
           ...placement,
@@ -160,6 +184,8 @@ export class AdminProductService implements IAdminProductService {
         },
         tx,
       );
+      await this.productRepo.setPlacements(inserted.id, placements, tx);
+      const created = (await this.productRepo.findById(inserted.id, tx)) ?? inserted;
 
       // Opening balance in the ledger, per variant where variants exist.
       const ctx = {
@@ -204,16 +230,21 @@ export class AdminProductService implements IAdminProductService {
     const categoryChanged =
       input.categoryId !== undefined && input.categoryId !== existing.categoryId;
     let placement: Placement | undefined;
+    let placements: ProductPlacementInput[] | undefined;
+    const mainChanged =
+      categoryChanged ||
+      input.subcategoryId !== undefined ||
+      input.subcategory !== undefined;
     if (
       input.categoryId !== undefined ||
       resolvedStores !== undefined ||
       input.subcategoryId !== undefined ||
-      input.subcategory !== undefined
+      input.subcategory !== undefined ||
+      input.placements !== undefined
     ) {
       const category = await this.loadTopLevelCategory(
         input.categoryId ?? existing.categoryId,
       );
-      this.assertCategoryCoversStores(category, targetStores);
       placement = this.resolveSubcategory(category, input);
       // Moving to another category without naming a subcategory: keep the
       // current one only if it also belongs to the new category.
@@ -223,6 +254,18 @@ export class AdminProductService implements IAdminProductService {
         );
         if (!stillValid) placement = { subcategoryId: null, subcategory: null };
       }
+      // Older clients that change the main category without sending
+      // placements move the product on every storefront, as before.
+      placements = await this.resolvePlacements(
+        targetStores,
+        category,
+        placement ?? {
+          subcategoryId: existing.subcategoryId,
+          subcategory: existing.subcategory,
+        },
+        input.placements,
+        input.placements !== undefined || !mainChanged ? existing.placements : undefined,
+      );
     }
 
     if (input.slug && input.slug !== existing.slug) {
@@ -268,9 +311,10 @@ export class AdminProductService implements IAdminProductService {
         stores: _stores,
         subcategory: _subcategory,
         subcategoryId: _subcategoryId,
+        placements: _placements,
         ...productFields
       } = input;
-      const updated = await this.productRepo.update(
+      let updated = await this.productRepo.update(
         id,
         {
           ...productFields,
@@ -285,6 +329,10 @@ export class AdminProductService implements IAdminProductService {
       );
 
       await this.productRepo.detachFromStorefronts(id, removedStores, tx);
+      if (placements) {
+        await this.productRepo.setPlacements(id, placements, tx);
+        updated = (await this.productRepo.findById(id, tx)) ?? updated;
+      }
 
       // Variants are replaced wholesale on edit, so record the change at
       // product level (total stock) rather than per variant.
@@ -341,13 +389,10 @@ export class AdminProductService implements IAdminProductService {
     }
 
     return runTransaction(async (tx) => {
-      const updated = await this.productRepo.update(
-        id,
-        { stores: plan.next },
-        tx,
-      );
+      await this.productRepo.update(id, { stores: plan.next }, tx);
       await this.productRepo.detachFromStorefronts(id, plan.removed, tx);
-      return updated;
+      await this.productRepo.setPlacements(id, placementsForStores(product, plan.next), tx);
+      return (await this.productRepo.findById(id, tx))!;
     });
   }
 
@@ -393,10 +438,10 @@ export class AdminProductService implements IAdminProductService {
     const updated = await runTransaction(async (tx) => {
       const results: ProductEntity[] = [];
       for (const [id, plan] of plans) {
-        results.push(
-          await this.productRepo.update(id, { stores: plan.next }, tx),
-        );
+        await this.productRepo.update(id, { stores: plan.next }, tx);
         await this.productRepo.detachFromStorefronts(id, plan.removed, tx);
+        await this.productRepo.setPlacements(id, placementsForStores(found.get(id)!, plan.next), tx);
+        results.push((await this.productRepo.findById(id, tx))!);
       }
       return results;
     });
@@ -476,6 +521,51 @@ export class AdminProductService implements IAdminProductService {
       );
     }
     return category;
+  }
+
+  /**
+   * The category to use on each ticked storefront: the one sent for it, else
+   * the one it already has (`keep`), else the main category. Each must be a
+   * top-level category on that storefront; a subcategory must belong to it.
+   */
+  private async resolvePlacements(
+    stores: StoreSlug[],
+    main: CategoryEntity,
+    mainSub: Placement,
+    sent?: ProductPlacementInput[],
+    keep?: ProductPlacementEntity[],
+  ): Promise<ProductPlacementInput[]> {
+    const loaded = new Map<string, CategoryEntity>([[main.id, main]]);
+    const load = async (id: string) => {
+      let c = loaded.get(id);
+      if (!c) {
+        c = await this.loadTopLevelCategory(id);
+        loaded.set(id, c);
+      }
+      return c;
+    };
+
+    const out: ProductPlacementInput[] = [];
+    for (const store of stores) {
+      const given = sent?.find((p) => p.store === store);
+      if (given) {
+        const category = await load(given.categoryId);
+        this.assertCategoryCoversStores(category, [store]);
+        const sub = given.subcategoryId
+          ? this.resolveSubcategory(category, { subcategoryId: given.subcategoryId })
+          : undefined;
+        out.push({ store, categoryId: category.id, subcategoryId: sub?.subcategoryId ?? null });
+        continue;
+      }
+      const kept = keep?.find((p) => p.store === store);
+      if (kept) {
+        out.push({ store, categoryId: kept.categoryId, subcategoryId: kept.subcategoryId });
+        continue;
+      }
+      this.assertCategoryCoversStores(main, [store]);
+      out.push({ store, categoryId: main.id, subcategoryId: mainSub.subcategoryId });
+    }
+    return out;
   }
 
   /**
