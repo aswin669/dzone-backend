@@ -5,7 +5,7 @@ import request from 'supertest';
 import { prisma } from '../src/infrastructure/prisma';
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
-import { setupAdminUser } from './helpers/test-users';
+import { customerAuthHeader, setupAdminUser } from './helpers/test-users';
 
 const KEY_SECRET = 'test_key_secret';
 const WEBHOOK_SECRET = 'test_webhook_secret';
@@ -70,7 +70,9 @@ describe('Orders, refunds, payments & inventory (E2E)', () => {
   }
 
   async function placeOrder(body: Record<string, unknown>) {
-    const res = await request(app.server).post('/api/orders').send(body).expect(201);
+    // D-Zone orders need a signed-in customer.
+    const signIn = JSON.stringify(body).includes('"d-zone"') ? await customerAuthHeader(app) : {};
+    const res = await request(app.server).post('/api/orders').set(signIn).send(body).expect(201);
     return res.body.data as {
       checkoutId: string;
       orders: Array<{ id: string; orderNumber: string; total: number; items: Array<{ id: string }> }>;

@@ -42,6 +42,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  UnauthorizedError,
 } from '../../../utils/errors';
 import {
   type PrismaTransactionClient,
@@ -197,6 +198,11 @@ export class OrderService implements IOrderService {
         const lines = groupedByStore.get(store) ?? [];
         lines.push({ product, variantId, size, color, unitPrice, qty: item.qty });
         groupedByStore.set(store, lines);
+      }
+
+      // D-Zone sells to signed-in customers only; the other stores take guests.
+      if (!userId && groupedByStore.has('d-zone')) {
+        throw new UnauthorizedError('Please sign in to place a D-Zone order');
       }
 
       const groups = Array.from(groupedByStore.entries()).map(

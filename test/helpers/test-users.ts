@@ -73,3 +73,23 @@ export async function setupRegularUserToken(app: TestApp): Promise<string> {
     type: 'USER',
   });
 }
+
+let customerSeq = 0;
+
+/**
+ * Authorization header for a fresh signed-in customer. D-Zone orders need
+ * one; the other storefronts still take guest orders.
+ */
+export async function customerAuthHeader(app: TestApp): Promise<{ Authorization: string }> {
+  customerSeq += 1;
+  const user = await prisma.user.create({
+    data: {
+      email: `shopper-${customerSeq}-${Date.now()}@dzone.test`,
+      name: 'Signed-in Shopper',
+      passwordHash: await bcrypt.hash('UserPassword123!', 6),
+      role: UserRole.USER,
+    },
+  });
+  const token = app.jwt.sign({ sub: user.id, email: user.email, role: 'USER', type: 'USER' });
+  return { Authorization: `Bearer ${token}` };
+}

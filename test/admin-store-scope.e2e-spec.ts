@@ -2,7 +2,7 @@ import request from 'supertest';
 
 import { prisma } from '../src/infrastructure/prisma';
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
-import { setupAdminUser } from './helpers/test-users';
+import { customerAuthHeader, setupAdminUser } from './helpers/test-users';
 
 /**
  * Phase 2: permission catalog (with legacy module keys), brand-scoped
@@ -228,9 +228,10 @@ describe('Admin permissions, storefront scope and cart origin (E2E)', () => {
       .send({ add: ['d-zone'] })
       .expect(403);
 
-    // Orders follow the order's storefront.
+    // Orders follow the order's storefront (D-Zone needs a signed-in customer).
     const order = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send({
         customerName: 'Asha Menon',
         customerEmail: 'asha@dzone.test',
