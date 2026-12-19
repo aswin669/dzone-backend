@@ -283,6 +283,18 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     await hook({ awb: 'AWB777', current_status: 'DELIVERED' }, 'nope').expect(401);
     await hook({ awb: 'OTHER', current_status: 'DELIVERED' }).expect(200);
 
+    // Shiprocket's "Test Webhook": any body shape and a GET probe get through.
+    const url = '/api/logistics/tracking-hook';
+    await request(app.server).get(url).expect(200);
+    await request(app.server).post(url).set('x-api-key', HOOK_TOKEN).set('Content-Type', 'application/json').expect(200);
+    await request(app.server).post(url).set('x-api-key', HOOK_TOKEN).set('Content-Type', 'application/json').send('not json').expect(200);
+    await request(app.server).post(url).set('x-api-key', HOOK_TOKEN).type('form').send('awb=OTHER').expect(200);
+    await request(app.server).post(url).set('x-api-key', HOOK_TOKEN).set('Content-Type', 'text/plain').send('ping').expect(200);
+    await request(app.server).post(url).set('Authorization', `Bearer ${HOOK_TOKEN}`).send({}).expect(200);
+    await request(app.server).post(url).set('Authorization', HOOK_TOKEN).send({}).expect(200);
+    await request(app.server).post(url).set('Authorization', 'Bearer nope').send({}).expect(401);
+    await request(app.server).post(url).send({}).expect(401);
+
     await hook({
       awb: 'AWB777',
       current_status: 'IN TRANSIT',
