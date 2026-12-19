@@ -19,6 +19,12 @@ export interface ShiprocketConfig {
 }
 
 const TOKEN_TTL_MS = 8 * 24 * 60 * 60 * 1000; // tokens last 10 days; refresh early
+/**
+ * After a failed login, wait this long before trying again. Shiprocket blocks
+ * the API user after repeated failures, and every checkout pincode check
+ * would otherwise retry.
+ */
+const LOGIN_RETRY_MS = 15 * 60 * 1000;
 
 const num = (v: unknown): number | null => {
   const n = typeof v === 'string' ? Number(v) : typeof v === 'number' ? v : NaN;
@@ -59,6 +65,7 @@ export class ShiprocketClient implements IShippingProvider {
   readonly name = 'SHIPROCKET' as const;
   private token: { value: string; expiresAt: number } | null = null;
   private loggingIn: Promise<string> | null = null;
+  private loginFailure: { error: AppError; retryAt: number } | null = null;
 
   constructor(private readonly config: ShiprocketConfig | null) {}
 
@@ -274,18 +281,26 @@ export class ShiprocketClient implements IShippingProvider {
 
   private async login(force = false): Promise<string> {
     if (!force && this.token && this.token.expiresAt > Date.now()) return this.token.value;
+    if (this.loginFailure && this.loginFailure.retryAt > Date.now()) throw this.loginFailure.error;
     if (!this.loggingIn) {
       const cfg = this.require();
       this.loggingIn = (async () => {
         const res = await this.raw('POST', '/auth/login', { email: cfg.email, password: cfg.password }, null);
         const json = (await res.json().catch(() => null)) as { token?: string; message?: string } | null;
         if (!res.ok || !json?.token) {
-          throw new AppError(
+          const error = new AppError(
             `Shiprocket login failed${json?.message ? `: ${json.message}` : ''}. Check SHIPROCKET_EMAIL / SHIPROCKET_PASSWORD (API user).`,
             502,
             'SHIPPING_ERROR',
           );
+          // Only a refused login (4xx) is held; a Shiprocket outage may retry at once.
+          if (res.status >= 400 && res.status < 500) {
+            this.loginFailure = { error, retryAt: Date.now() + LOGIN_RETRY_MS };
+            console.error(`${error.message} Not retrying for ${LOGIN_RETRY_MS / 60000} minutes.`);
+          }
+          throw error;
         }
+        this.loginFailure = null;
         this.token = { value: json.token, expiresAt: Date.now() + TOKEN_TTL_MS };
         return json.token;
       })().finally(() => {
