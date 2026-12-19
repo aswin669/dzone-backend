@@ -142,6 +142,10 @@ export interface IProductRepository {
     limit: number,
     store?: StoreSlug,
   ): Promise<ProductEntity[]>;
+  /** Products shown on `store` priced below their old price, biggest saving first. */
+  findDiscounted(store: StoreSlug, limit: number): Promise<ProductEntity[]>;
+  /** For each ceiling, how many products shown on `store` cost at most that much. */
+  countAtOrBelowPrices(store: StoreSlug, ceilings: number[]): Promise<Map<number, number>>;
   findById(
     id: string,
     tx?: PrismaTransactionClient,

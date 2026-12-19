@@ -57,6 +57,7 @@ import type { IOrderService } from '../domain/services/IOrderService';
 import type { IPaymentGateway } from '../domain/services/IPaymentGateway';
 import type { IReviewService } from '../domain/services/IReviewService';
 import type { IStorefrontCategoryService } from '../domain/services/IStorefrontCategoryService';
+import type { IStorefrontHomeService } from '../domain/services/IStorefrontHomeService';
 import type { IStorefrontProductService } from '../domain/services/IStorefrontProductService';
 import type { IStoreSettingsService } from '../domain/services/IStoreSettingsService';
 import type { IWishlistService } from '../domain/services/IWishlistService';
@@ -77,6 +78,7 @@ import { CouponService } from '../routes/storefront/coupons/service';
 import { MarketingService } from '../routes/storefront/marketing/service';
 import { OrderService } from '../routes/storefront/orders/service';
 import { PaymentService } from '../routes/storefront/payments/service';
+import { StorefrontHomeService } from '../routes/storefront/home/service';
 import { StorefrontProductService } from '../routes/storefront/products/service';
 import { ReviewService } from '../routes/storefront/reviews/service';
 import { WishlistService } from '../routes/storefront/wishlist/service';
@@ -135,6 +137,7 @@ export interface DiContainer {
   adminProductService: IAdminProductService;
   storefrontCategoryService: IStorefrontCategoryService;
   storefrontProductService: IStorefrontProductService;
+  storefrontHomeService: IStorefrontHomeService;
   orderService: IOrderService;
   marketingService: IMarketingService;
   couponService: ICouponService;
@@ -272,6 +275,7 @@ export function registerDi(fastify: FastifyInstance): void {
   );
   const storefrontCategoryService = new StorefrontCategoryService(categoryRepo);
   const storefrontProductService = new StorefrontProductService(productRepo);
+  const storefrontHomeService = new StorefrontHomeService(productRepo, categoryRepo, marketingRepo);
   const shippingProvider = new ShiprocketClient(
     process.env.NODE_ENV === 'test' && !process.env.SHIPROCKET_EMAIL ? null : shiprocketConfigFromEnv(process.env),
   );
@@ -358,6 +362,7 @@ export function registerDi(fastify: FastifyInstance): void {
     adminProductService,
     storefrontCategoryService,
     storefrontProductService,
+    storefrontHomeService,
     orderService,
     marketingService,
     couponService,
