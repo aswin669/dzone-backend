@@ -351,6 +351,12 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
 
   it('quotes the courier price for the cart and pincode, and the order charges exactly that', async () => {
     const p = await product(300, 20, 1200);
+    // No fixed delivery fee set by the admin: the courier price is charged.
+    await prisma.storeSettings.upsert({
+      where: { store: 'dream_moto' },
+      update: { standardShippingFee: 0, freeShippingThreshold: 999 },
+      create: { store: 'dream_moto', storeName: 'Dream Moto', standardShippingFee: 0, freeShippingThreshold: 999 },
+    });
     const svc = jest.spyOn(provider(), 'serviceability');
     const quote = (pin: string, paymentMethod: string, qty = 1) =>
       request(app.server)
@@ -401,15 +407,23 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     });
     const noFree = await quote(codPin, 'COD', 4).expect(200);
     expect(noFree.body.data).toMatchObject({ shippingFee: 89, stores: [{ subtotal: 1200, freeShippingThreshold: 0, shippingFee: 89 }] });
-    await prisma.storeSettings.update({ where: { store: 'dream_moto' }, data: { freeShippingThreshold: 999 } });
 
-    // Courier API down: the store's flat fee, same as before.
+    // A delivery fee set by the admin wins over the courier price.
+    await prisma.storeSettings.update({ where: { store: 'dream_moto' }, data: { standardShippingFee: 60 } });
+    const fixed = await quote(codPin, 'COD', 4).expect(200);
+    expect(fixed.body.data).toMatchObject({ shippingFee: 60, stores: [{ shippingFee: 60, courierPriced: false }] });
+    const fixedOrder = await placeOrder(orderBody([{ productId: p.id, qty: 4 }], {}, codPin));
+    expect(fixedOrder.orders[0].total).toBe(1200 + 60);
+    await prisma.storeSettings.update({ where: { store: 'dream_moto' }, data: { freeShippingThreshold: 999, standardShippingFee: 0 } });
+
+    // Courier API down and no fixed fee: the fallback fee.
     svc.mockRejectedValue(new Error('down'));
     const flatPin = freshPin();
     const flat = await quote(flatPin, 'ONLINE').expect(200);
-    expect(flat.body.data.stores[0].courierPriced).toBe(false);
+    expect(flat.body.data.stores[0]).toMatchObject({ courierPriced: false, shippingFee: 99 });
     const flatOrder = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, flatPin));
-    expect(flatOrder.orders[0].total).toBe(300 + flat.body.data.shippingFee);
+    expect(flatOrder.orders[0].total).toBe(300 + 99);
+    await prisma.storeSettings.update({ where: { store: 'dream_moto' }, data: { standardShippingFee: 99 } });
 
     await quote('12', 'ONLINE').expect(400);
   });

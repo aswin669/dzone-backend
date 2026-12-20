@@ -75,14 +75,24 @@ const STORE_LABELS: Record<StoreSlug, string> = {
   'dream-decore': 'Decore Dreams',
 };
 
-/** Used only when a storefront has no StoreSettings row yet. Matches the seed. */
+/**
+ * Used only when a storefront has no StoreSettings row yet: no fixed delivery
+ * fee, so the courier's price is charged.
+ */
 const DEFAULT_SHIPPING: Record<
   StoreSlug,
   { freeShippingThreshold: number; standardShippingFee: number }
 > = {
-  'd-zone': { freeShippingThreshold: 999, standardShippingFee: 99 },
-  'dream-moto': { freeShippingThreshold: 999, standardShippingFee: 99 },
-  'dream-decore': { freeShippingThreshold: 2499, standardShippingFee: 199 },
+  'd-zone': { freeShippingThreshold: 999, standardShippingFee: 0 },
+  'dream-moto': { freeShippingThreshold: 999, standardShippingFee: 0 },
+  'dream-decore': { freeShippingThreshold: 2499, standardShippingFee: 0 },
+};
+
+/** Charged when the store has no fixed fee and no courier price could be had. */
+const FALLBACK_SHIPPING_FEE: Record<StoreSlug, number> = {
+  'd-zone': 99,
+  'dream-moto': 99,
+  'dream-decore': 199,
 };
 
 const CUSTOMER_CANCELLABLE = ['PENDING', 'CONFIRMED', 'PROCESSING'];
@@ -744,9 +754,10 @@ export class OrderService implements IOrderService {
   }
 
   /**
-   * Free at or above the store's threshold; otherwise the courier's price for
-   * the parcel, or the store's flat fee when there is no courier price. A
-   * threshold of 0 (or less) turns free delivery off: every order pays.
+   * Free at or above the store's threshold. Otherwise the delivery fee the
+   * admin set for the store; when that is 0 (not set), the courier's price for
+   * the parcel, or a fallback fee when there is no courier price. A threshold
+   * of 0 (or less) turns free delivery off: every order pays.
    */
   private async computeShippingFee(
     store: StoreSlug,
@@ -756,7 +767,8 @@ export class OrderService implements IOrderService {
     const { freeShippingThreshold, standardShippingFee } =
       await this.shippingSettings(store);
     if (freeShippingThreshold > 0 && subtotal >= freeShippingThreshold) return 0;
-    return courierRate ?? standardShippingFee;
+    if (standardShippingFee > 0) return standardShippingFee;
+    return courierRate ?? FALLBACK_SHIPPING_FEE[store];
   }
 
   private async shippingSettings(
@@ -851,7 +863,7 @@ export class OrderService implements IOrderService {
     const stores: ShippingQuoteResult['stores'] = [];
     for (const [store, lines] of groups) {
       const subtotal = round2(lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0));
-      const { freeShippingThreshold } = await this.shippingSettings(store);
+      const { freeShippingThreshold, standardShippingFee } = await this.shippingSettings(store);
       const rate = rates.get(store) ?? null;
       stores.push({
         store,
@@ -860,7 +872,7 @@ export class OrderService implements IOrderService {
         shippingFee: await this.computeShippingFee(store, subtotal, rate?.rate ?? null),
         courierName: rate?.courierName ?? null,
         etaDays: rate?.etaDays ?? null,
-        courierPriced: rate !== null,
+        courierPriced: rate !== null && !(standardShippingFee > 0),
       });
     }
     const etas = stores.map((s) => s.etaDays).filter((d): d is number => d !== null);
