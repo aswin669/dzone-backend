@@ -745,7 +745,8 @@ export class OrderService implements IOrderService {
 
   /**
    * Free at or above the store's threshold; otherwise the courier's price for
-   * the parcel, or the store's flat fee when there is no courier price.
+   * the parcel, or the store's flat fee when there is no courier price. A
+   * threshold of 0 (or less) turns free delivery off: every order pays.
    */
   private async computeShippingFee(
     store: StoreSlug,
@@ -754,7 +755,7 @@ export class OrderService implements IOrderService {
   ): Promise<number> {
     const { freeShippingThreshold, standardShippingFee } =
       await this.shippingSettings(store);
-    if (subtotal >= freeShippingThreshold) return 0;
+    if (freeShippingThreshold > 0 && subtotal >= freeShippingThreshold) return 0;
     return courierRate ?? standardShippingFee;
   }
 

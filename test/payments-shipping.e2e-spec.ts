@@ -393,6 +393,16 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     const free = await quote(codPin, 'COD', 4).expect(200);
     expect(free.body.data).toMatchObject({ shippingFee: 0, stores: [{ subtotal: 1200, shippingFee: 0 }] });
 
+    // A free-shipping amount of 0 turns free delivery off: the courier price is charged.
+    await prisma.storeSettings.upsert({
+      where: { store: 'dream_moto' },
+      update: { freeShippingThreshold: 0 },
+      create: { store: 'dream_moto', storeName: 'Dream Moto', freeShippingThreshold: 0 },
+    });
+    const noFree = await quote(codPin, 'COD', 4).expect(200);
+    expect(noFree.body.data).toMatchObject({ shippingFee: 89, stores: [{ subtotal: 1200, freeShippingThreshold: 0, shippingFee: 89 }] });
+    await prisma.storeSettings.update({ where: { store: 'dream_moto' }, data: { freeShippingThreshold: 999 } });
+
     // Courier API down: the store's flat fee, same as before.
     svc.mockRejectedValue(new Error('down'));
     const flatPin = freshPin();
