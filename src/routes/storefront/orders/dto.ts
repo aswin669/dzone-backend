@@ -49,6 +49,13 @@ export const placeOrderItemSchema = z.object({
   qty: z.number().int().min(1).max(100),
 });
 
+export const shippingQuoteBodySchema = z.object({
+  pincode: z.string().trim().regex(/^[1-9]\d{5}$/, 'Enter a valid 6-digit pincode'),
+  paymentMethod: z.enum(['COD', 'ONLINE']).default('ONLINE'),
+  originStore: normalizedStoreSchema.optional(),
+  items: z.array(placeOrderItemSchema).min(1, 'Cart is empty').max(100),
+});
+
 export const placeOrderBodySchema = z.object({
   originStore: normalizedStoreSchema.optional(),
   customerName: z.string().trim().min(1).max(150),

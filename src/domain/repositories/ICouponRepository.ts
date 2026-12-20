@@ -47,6 +47,12 @@ export interface ICouponRepository {
     data: CreateCouponRedemptionData,
     tx: PrismaTransactionClient,
   ): Promise<void>;
+  /**
+   * Gives back the coupon use of an order that was never paid: removes its
+   * redemption and, once no order of its checkout still holds one, the use
+   * claimed for that checkout.
+   */
+  releaseRedemption(orderId: string, tx: PrismaTransactionClient): Promise<void>;
   create(data: CreateCouponData): Promise<CouponEntity>;
   update(id: string, data: UpdateCouponData): Promise<CouponEntity>;
   delete(id: string): Promise<void>;

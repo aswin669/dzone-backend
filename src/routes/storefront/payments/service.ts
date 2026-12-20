@@ -104,14 +104,22 @@ export class PaymentService {
     const orders = await this.deps.orderRepo.findByCheckout(checkoutId);
     if (orders.length === 0) throw new NotFoundError('Checkout not found');
 
-    const payable = orders.filter(
+    const unpaid = orders.filter(
       (o) =>
         o.paymentMethod === 'ONLINE' &&
         o.paymentStatus === 'PENDING' &&
         o.orderStatus !== 'CANCELLED',
     );
-    if (payable.length === 0) {
+    if (unpaid.length === 0) {
       throw new ConflictError('There is nothing left to pay for this checkout');
+    }
+    // Retrying is allowed until the payment window ends; after that the
+    // order is being cancelled and its stock released.
+    const windowMin = this.deps.paymentWindowMinutes ?? 60;
+    const payable =
+      windowMin > 0 ? unpaid.filter((o) => o.createdAt.getTime() + windowMin * MINUTE > Date.now()) : unpaid;
+    if (payable.length === 0) {
+      throw new ConflictError('The time to pay for this order has ended. Please place the order again.');
     }
 
     const amount = round2(payable.reduce((sum, o) => sum + o.total, 0));
@@ -332,6 +340,7 @@ export class PaymentService {
    */
   private async capture(payment: PaymentEntity, gatewayPaymentId: string): Promise<void> {
     const paidAfterCancel: OrderEntity[] = [];
+    const confirmed: OrderEntity[] = [];
     const first = await runTransaction(async (tx) => {
       if (!(await this.deps.paymentRepo.markPaid(payment.gatewayOrderId, gatewayPaymentId, tx))) {
         return false; // already captured (verify and webhook both arrive)
@@ -344,6 +353,21 @@ export class PaymentService {
         if (!order || order.paymentStatus !== 'PENDING') continue;
 
         await this.deps.orderRepo.setPaymentStatus(order.id, ['PENDING'], 'PAID', tx);
+        if (order.orderStatus === 'PENDING') {
+          // The order was waiting for this payment: it is confirmed now.
+          await this.deps.orderRepo.updateStatus(order.id, { orderStatus: 'CONFIRMED' }, tx);
+          await this.deps.orderRepo.addStatusEvent(
+            {
+              orderId: order.id,
+              fromStatus: 'PENDING',
+              toStatus: 'CONFIRMED',
+              actor: 'SYSTEM',
+              note: 'Payment received',
+            },
+            tx,
+          );
+          confirmed.push(order);
+        }
         if (order.orderStatus === 'CANCELLED') {
           await this.deps.refundRepo.create(
             {
@@ -362,6 +386,14 @@ export class PaymentService {
     });
 
     if (first) {
+      for (const order of confirmed) {
+        await this.notify(
+          payment,
+          `New Order ${order.orderNumber}`,
+          `${order.customerName} placed an order worth ₹${order.total} (paid online)`,
+          order,
+        );
+      }
       for (const order of paidAfterCancel) {
         await this.notify(
           payment,

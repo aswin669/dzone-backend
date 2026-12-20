@@ -29,4 +29,6 @@ export interface IPaymentRepository {
   /** Unpaid gateway orders created in [from, to), oldest first. */
   findUnpaidCreatedBetween(from: Date, to: Date, limit: number): Promise<PaymentEntity[]>;
   findUnpaidByCheckout(checkoutId: string): Promise<PaymentEntity[]>;
+  /** For each checkout, why its latest unpaid payment attempt failed (only those that failed). */
+  lastFailureByCheckout(checkoutIds: string[]): Promise<Map<string, string>>;
 }

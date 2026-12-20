@@ -66,7 +66,8 @@ export class AdminCustomerRepository implements IAdminCustomerRepository {
           orders: {
             where: {
               ...(filter.store ? { store: toPrismaStore(filter.store) } : {}),
-              orderStatus: { not: 'CANCELLED' },
+              // Cancelled and still-unpaid online orders are not spending.
+              orderStatus: { notIn: ['CANCELLED', 'PENDING'] },
             },
             select: { total: true, createdAt: true },
             orderBy: { createdAt: 'desc' },

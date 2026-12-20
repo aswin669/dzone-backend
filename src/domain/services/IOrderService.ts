@@ -33,6 +33,32 @@ export interface PlaceOrderInput {
   items: PlaceOrderItemInput[];
 }
 
+export interface ShippingQuoteInput {
+  pincode: string;
+  paymentMethod: PaymentMethod;
+  originStore?: StoreSlug;
+  items: PlaceOrderItemInput[];
+}
+
+export interface ShippingQuoteResult {
+  pincode: string;
+  paymentMethod: PaymentMethod;
+  /** Total delivery charge across every store's parcel, in rupees. */
+  shippingFee: number;
+  /** Slowest parcel's courier estimate in days, when known. */
+  etaDays: number | null;
+  stores: Array<{
+    store: StoreSlug;
+    subtotal: number;
+    freeShippingThreshold: number;
+    shippingFee: number;
+    courierName: string | null;
+    etaDays: number | null;
+    /** False when the store's flat fee was used (no courier price). */
+    courierPriced: boolean;
+  }>;
+}
+
 export interface AdminOrderListInput {
   store?: StoreSlug;
   orderStatus?: OrderStatus;
@@ -63,6 +89,7 @@ export interface IOrderService {
     input: PlaceOrderInput,
     guestCartId?: string | null,
   ): Promise<CheckoutResult>;
+  quoteShipping(input: ShippingQuoteInput): Promise<ShippingQuoteResult>;
   getMyOrders(userId: string, store?: StoreSlug): Promise<OrderEntity[]>;
   getMyOrderById(userId: string, orderId: string): Promise<OrderEntity>;
   trackByOrderNumber(orderNumber: string): Promise<OrderTrackingInfo>;

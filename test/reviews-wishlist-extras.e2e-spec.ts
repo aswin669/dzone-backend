@@ -173,7 +173,8 @@ describe('Reviews, Wishlist & Extras API (E2E)', () => {
           postalCode: '411001',
           country: 'India',
         },
-        paymentMethod: 'ONLINE',
+        // A confirmed sale: unpaid ONLINE orders don't count until paid.
+        paymentMethod: 'COD',
         items: [{ productId: product.id, qty: 1 }],
       })
       .expect(201);

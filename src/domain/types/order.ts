@@ -45,6 +45,14 @@ export interface OrderItemEntity {
   image: string;
 }
 
+/** An ONLINE order not yet paid: when it must be paid by, and why the last attempt failed. */
+export interface AwaitingPaymentInfo {
+  /** After this the order is cancelled and its stock released. */
+  payBy: Date;
+  /** The gateway's reason for the latest failed attempt; null when none failed. */
+  lastError: string | null;
+}
+
 export interface OrderEntity {
   id: string;
   checkoutId: string | null;
@@ -75,6 +83,8 @@ export interface OrderEntity {
   items: OrderItemEntity[];
   createdAt: Date;
   updatedAt: Date;
+  /** Set on customer-facing responses for ONLINE orders awaiting payment. */
+  awaitingPayment?: AwaitingPaymentInfo | null;
 }
 
 export type OrderEventActor = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
@@ -110,6 +120,7 @@ export interface OrderTrackingInfo {
   store: StoreSlug;
   orderStatus: OrderStatus;
   paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod;
   courier: string | null;
   awb: string | null;
   trackingUrl: string | null;
@@ -117,6 +128,8 @@ export interface OrderTrackingInfo {
   trackingStages: TrackingStage[] | null;
   cancelledAt: Date | null;
   createdAt: Date;
+  /** Pay-by time only: paying needs the signed-in order view (no checkout id here). */
+  awaitingPayment?: AwaitingPaymentInfo | null;
   items: Array<
     Pick<
       OrderItemEntity,

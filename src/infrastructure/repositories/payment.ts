@@ -121,6 +121,20 @@ export class PaymentRepository implements IPaymentRepository {
     return rows.map(mapPayment);
   }
 
+  async lastFailureByCheckout(checkoutIds: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!checkoutIds.length) return out;
+    const rows = await prisma.payment.findMany({
+      where: { checkoutId: { in: checkoutIds }, status: PrismaPaymentAttemptStatus.CREATED, failureReason: { not: null } },
+      orderBy: { updatedAt: 'desc' },
+      select: { checkoutId: true, failureReason: true },
+    });
+    for (const r of rows) {
+      if (r.failureReason && !out.has(r.checkoutId)) out.set(r.checkoutId, r.failureReason);
+    }
+    return out;
+  }
+
   async recordFailure(gatewayOrderId: string, reason: string): Promise<void> {
     await prisma.payment.updateMany({
       where: { gatewayOrderId, status: PrismaPaymentAttemptStatus.CREATED },

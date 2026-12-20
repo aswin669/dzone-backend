@@ -6,7 +6,7 @@ import { prisma } from '../src/infrastructure/prisma';
 import { mapCarrierStatus } from '../src/routes/admin/orders/shippingService';
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
-import { setupAdminUser } from './helpers/test-users';
+import { customerAuthHeader, setupAdminUser } from './helpers/test-users';
 
 const WEBHOOK_SECRET = 'test_webhook_secret';
 const HOOK_TOKEN = 'sr-hook-token-123';
@@ -151,7 +151,7 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
   it('reconciles missed payments and cancels ONLINE orders unpaid past the window', async () => {
     const gateway = app.di.paymentGateway;
     const p = await product(400, 10);
-    jest.spyOn(gateway, 'createOrder').mockResolvedValueOnce({ id: 'order_PAID', amount: 49900, currency: 'INR' });
+    jest.spyOn(gateway, 'createOrder').mockResolvedValueOnce({ id: 'order_PAID', amount: 47200, currency: 'INR' });
 
     // A: paid at Razorpay but the webhook never came.
     const a = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }));
@@ -167,7 +167,7 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     await prisma.payment.updateMany({ where: { gatewayOrderId: 'order_PAID' }, data: { createdAt: new Date(Date.now() - 10 * 60_000) } });
 
     const fetch = jest.spyOn(gateway, 'fetchOrderPayments').mockImplementation(async (id) =>
-      id === 'order_PAID' ? [{ id: 'pay_LATE', status: 'captured', amount: 49900 }] : [],
+      id === 'order_PAID' ? [{ id: 'pay_LATE', status: 'captured', amount: 47200 }] : [],
     );
     const result = await app.di.paymentService.reconcile();
     expect(result).toEqual({ captured: 1, expired: 1 });
@@ -186,13 +186,135 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
 
     // When Razorpay can't be reached, nothing is cancelled.
     const d = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }));
-    jest.spyOn(gateway, 'createOrder').mockResolvedValueOnce({ id: 'order_D', amount: 49900, currency: 'INR' });
+    jest.spyOn(gateway, 'createOrder').mockResolvedValueOnce({ id: 'order_D', amount: 47200, currency: 'INR' });
     await request(app.server).post('/api/payments/razorpay/order').send({ checkoutId: d.checkoutId }).expect(200);
     await prisma.order.update({ where: { id: d.orders[0].id }, data: { createdAt: old } });
     fetch.mockRejectedValue(new Error('timeout'));
     const again = await app.di.paymentService.reconcile();
     expect(again.expired).toBe(0);
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: d.orders[0].id } })).orderStatus).toBe('CONFIRMED');
+    // Still awaiting payment, not cancelled.
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: d.orders[0].id } })).orderStatus).toBe('PENDING');
+  });
+
+  it('confirms an online order only once its payment completes, and lets the customer retry a failed payment', async () => {
+    const gateway = app.di.paymentGateway;
+    const customer = await customerAuthHeader(app);
+    const p = await product(400, 10);
+    const pin = freshPin();
+    const placed = await request(app.server)
+      .post('/api/orders')
+      .set(customer)
+      .send(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, pin))
+      .expect(201);
+    const order = placed.body.data.orders[0];
+    const { checkoutId } = placed.body.data;
+
+    // Placed but unpaid: awaiting payment, stock held, no "New Order" alert yet.
+    expect(order).toMatchObject({ orderStatus: 'PENDING', paymentStatus: 'PENDING', awaitingPayment: { lastError: null } });
+    const payBy = new Date(order.awaitingPayment.payBy).getTime();
+    expect(payBy - new Date(order.createdAt).getTime()).toBe(60 * 60_000);
+    expect(await stockOf(p.id)).toBe(9);
+    const newOrderAlerts = () => prisma.adminNotification.count({ where: { title: `New Order ${order.orderNumber}` } });
+    expect(await newOrderAlerts()).toBe(0);
+    const history = await prisma.orderStatusEvent.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
+    expect(history.map((e) => [e.fromStatus, e.toStatus])).toEqual([[null, 'PENDING']]);
+
+    // The admin can't move it forward while unpaid.
+    const blocked = await request(app.server)
+      .patch(`/api/admin/orders/${order.id}/status`)
+      .set(auth())
+      .send({ orderStatus: 'PROCESSING' })
+      .expect(400);
+    expect(blocked.body.message).toMatch(/waiting for its online payment/);
+
+    // First attempt fails at the gateway; the order keeps waiting and shows why.
+    const createGatewayOrder = jest.spyOn(gateway, 'createOrder').mockResolvedValue({ id: 'order_RETRY', amount: 47200, currency: 'INR' });
+    await request(app.server).post('/api/payments/razorpay/order').send({ checkoutId }).expect(200);
+    const failed = JSON.stringify({
+      event: 'payment.failed',
+      payload: { payment: { entity: { id: 'pay_F1', order_id: 'order_RETRY', amount: 47200, error_description: 'Payment declined by bank' } } },
+    });
+    await request(app.server)
+      .post('/api/payments/razorpay/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Razorpay-Signature', sign(failed))
+      .send(failed)
+      .expect(200);
+    const mine = await request(app.server).get(`/api/orders/${order.id}`).set(customer).expect(200);
+    expect(mine.body.data).toMatchObject({ orderStatus: 'PENDING', awaitingPayment: { lastError: 'Payment declined by bank' } });
+    const list = await request(app.server).get('/api/orders/my?store=dream-moto').set(customer).expect(200);
+    expect(list.body.data.find((o: { id: string }) => o.id === order.id).awaitingPayment.lastError).toBe('Payment declined by bank');
+    // The public tracking page shows the deadline but never the reason.
+    const tracked = await request(app.server).get(`/api/orders/track/${order.orderNumber}`).expect(200);
+    expect(tracked.body.data).toMatchObject({ orderStatus: 'PENDING', paymentMethod: 'ONLINE', awaitingPayment: { lastError: null } });
+
+    // Retry reuses the same gateway order, then succeeds.
+    const retry = await request(app.server).post('/api/payments/razorpay/order').send({ checkoutId }).expect(200);
+    expect(retry.body.data.gatewayOrderId).toBe('order_RETRY');
+    expect(createGatewayOrder).toHaveBeenCalledTimes(1);
+    jest.spyOn(gateway, 'verifyPaymentSignature').mockReturnValue(true);
+    const verified = await request(app.server)
+      .post('/api/payments/razorpay/verify')
+      .send({ razorpay_order_id: 'order_RETRY', razorpay_payment_id: 'pay_OK', razorpay_signature: 'sig' })
+      .expect(200);
+    expect(verified.body.data.paid).toBe(true);
+
+    // Paid: confirmed once, announced once, even when the webhook repeats it.
+    const captured = JSON.stringify({
+      event: 'payment.captured',
+      payload: { payment: { entity: { id: 'pay_OK', order_id: 'order_RETRY', amount: 47200 } } },
+    });
+    await request(app.server)
+      .post('/api/payments/razorpay/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Razorpay-Signature', sign(captured))
+      .send(captured)
+      .expect(200);
+    const paid = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(paid).toMatchObject({ orderStatus: 'CONFIRMED', paymentStatus: 'PAID' });
+    expect(await newOrderAlerts()).toBe(1);
+    const after = await prisma.orderStatusEvent.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
+    expect(after.map((e) => [e.fromStatus, e.toStatus, e.actor])).toEqual([
+      [null, 'PENDING', 'CUSTOMER'],
+      ['PENDING', 'CONFIRMED', 'SYSTEM'],
+    ]);
+    const mineAfter = await request(app.server).get(`/api/orders/${order.id}`).set(customer).expect(200);
+    expect(mineAfter.body.data.awaitingPayment).toBeNull();
+
+    // COD is confirmed (and announced) straight away.
+    const cod = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], {}, pin));
+    expect(cod.orders[0]).toMatchObject({ orderStatus: 'CONFIRMED' });
+    expect(await prisma.adminNotification.count({ where: { title: `New Order ${cod.orders[0].orderNumber}` } })).toBe(1);
+  });
+
+  it('refuses a payment after the window, then expires the order, returning stock and the coupon use', async () => {
+    const gateway = app.di.paymentGateway;
+    const p = await product(400, 10);
+    const coupon = await request(app.server)
+      .post('/api/admin/coupons')
+      .set(auth())
+      .send({ code: `LATE${Date.now() % 100000}`, type: 'FIXED', value: 50, usageLimit: 1, store: 'dream-moto', expiryDate: new Date(Date.now() + 86_400_000).toISOString() })
+      .expect(201);
+    const code = coupon.body.data.code as string;
+    const placed = await placeOrder(orderBody([{ productId: p.id, qty: 2 }], { paymentMethod: 'ONLINE', couponCode: code }));
+    expect(await stockOf(p.id)).toBe(8);
+    expect((await prisma.coupon.findUniqueOrThrow({ where: { code } })).usedCount).toBe(1);
+
+    // Past the 60-minute window: no new payment can start.
+    await prisma.order.update({ where: { id: placed.orders[0].id }, data: { createdAt: new Date(Date.now() - 61 * 60_000) } });
+    const late = await request(app.server).post('/api/payments/razorpay/order').send({ checkoutId: placed.checkoutId }).expect(409);
+    expect(late.body.message).toMatch(/time to pay for this order has ended/);
+
+    // The reconcile job cancels it: stock and the coupon use come back.
+    jest.spyOn(gateway, 'fetchOrderPayments').mockResolvedValue([]);
+    const result = await app.di.paymentService.reconcile();
+    expect(result.expired).toBeGreaterThanOrEqual(1);
+    const row = await prisma.order.findUniqueOrThrow({ where: { id: placed.orders[0].id } });
+    expect(row.orderStatus).toBe('CANCELLED');
+    expect(row.cancelReason).toMatch(/Payment not received/);
+    expect(await stockOf(p.id)).toBe(10);
+    expect((await prisma.coupon.findUniqueOrThrow({ where: { code } })).usedCount).toBe(0);
+    expect(await prisma.couponRedemption.count({ where: { orderId: placed.orders[0].id } })).toBe(0);
   });
 
   // ---------------------------------------------------------------------------
@@ -225,6 +347,61 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     svc.mockRejectedValue(new Error('down'));
     await placeOrder(orderBody([{ productId: p.id, qty: 1 }], {}, freshPin()));
     expect(await stockOf(p.id)).toBe(18);
+  });
+
+  it('quotes the courier price for the cart and pincode, and the order charges exactly that', async () => {
+    const p = await product(300, 20, 1200);
+    const svc = jest.spyOn(provider(), 'serviceability');
+    const quote = (pin: string, paymentMethod: string, qty = 1) =>
+      request(app.server)
+        .post('/api/shipping/quote')
+        .send({ pincode: pin, paymentMethod, originStore: 'dream-moto', items: [{ productId: p.id, qty }] });
+
+    // Prepaid: the recommended courier's price for the parcel's weight, rounded up.
+    svc.mockResolvedValue([
+      { courierId: 10, name: 'Delhivery Surface', rate: 72.4, codAvailable: true, etaDays: 4, etd: null, rating: 4.2, recommended: true },
+      { courierId: 22, name: 'Xpressbees', rate: 65, codAvailable: false, etaDays: 5, etd: null, rating: 3.9, recommended: false },
+    ]);
+    const pin = freshPin();
+    const online = await quote(pin, 'ONLINE').expect(200);
+    expect(online.body.data).toMatchObject({
+      pincode: pin,
+      shippingFee: 73,
+      etaDays: 4,
+      stores: [{ store: 'dream-moto', subtotal: 300, shippingFee: 73, courierName: 'Delhivery Surface', courierPriced: true }],
+    });
+    expect(svc).toHaveBeenLastCalledWith({ deliveryPincode: pin, weightKg: 1.2, cod: false });
+    const paidOnline = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, pin));
+    expect(paidOnline.orders[0].total).toBe(373);
+
+    // COD: the recommended courier can't collect cash, so the cheapest one that can is charged.
+    svc.mockResolvedValue([
+      { courierId: 22, name: 'Xpressbees', rate: 65, codAvailable: false, etaDays: 5, etd: null, rating: 3.9, recommended: true },
+      { courierId: 31, name: 'Ekart', rate: 95, codAvailable: true, etaDays: 3, etd: null, rating: 4, recommended: false },
+      { courierId: 10, name: 'Delhivery Surface', rate: 88.1, codAvailable: true, etaDays: 4, etd: null, rating: 4.2, recommended: false },
+    ]);
+    const codPin = freshPin();
+    const cod = await quote(codPin, 'COD').expect(200);
+    expect(cod.body.data.shippingFee).toBe(89);
+    expect(cod.body.data.stores[0].courierName).toBe('Delhivery Surface');
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], {}, codPin));
+    const row = await prisma.order.findUniqueOrThrow({ where: { id: orders[0].id } });
+    expect(Number(row.shippingFee)).toBe(89);
+    expect(Number(row.total)).toBe(389);
+
+    // At or above the free-shipping amount, delivery is free whatever the courier charges.
+    const free = await quote(codPin, 'COD', 4).expect(200);
+    expect(free.body.data).toMatchObject({ shippingFee: 0, stores: [{ subtotal: 1200, shippingFee: 0 }] });
+
+    // Courier API down: the store's flat fee, same as before.
+    svc.mockRejectedValue(new Error('down'));
+    const flatPin = freshPin();
+    const flat = await quote(flatPin, 'ONLINE').expect(200);
+    expect(flat.body.data.stores[0].courierPriced).toBe(false);
+    const flatOrder = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, flatPin));
+    expect(flatOrder.orders[0].total).toBe(300 + flat.body.data.shippingFee);
+
+    await quote('12', 'ONLINE').expect(400);
   });
 
   // ---------------------------------------------------------------------------
@@ -346,9 +523,9 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     const p = await product(500, 10);
     const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }]));
     await book(orders[0].id, 2);
-    // ₹500 item + ₹99 delivery, COD: items 500 + shipping 99 = the 599 collected.
+    // ₹500 item + ₹72 courier delivery, COD: items 500 + shipping 72 = the 572 collected.
     const booked = jest.mocked(provider().createOrder).mock.calls.at(-1)![0];
-    expect(booked).toMatchObject({ subTotal: 500, shippingCharges: 99, storeName: expect.stringMatching(/dream moto/i) });
+    expect(booked).toMatchObject({ subTotal: 500, shippingCharges: 72, storeName: expect.stringMatching(/dream moto/i) });
     expect(booked.items[0].sellingPrice).toBe(500);
     const cancel = jest.spyOn(provider(), 'cancel').mockResolvedValue();
 
@@ -372,12 +549,12 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     expect(rebook.mock.calls.at(-1)![0].orderNumber).toBe(`${second.orders[0].orderNumber}-R1`);
 
     // Unpaid ONLINE orders wait for payment.
-    jest.spyOn(app.di.paymentGateway, 'createOrder').mockResolvedValue({ id: 'order_X', amount: 59900, currency: 'INR' });
+    jest.spyOn(app.di.paymentGateway, 'createOrder').mockResolvedValue({ id: 'order_X', amount: 57200, currency: 'INR' });
     const online = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }));
     const res = await request(app.server).post(`/api/admin/orders/${online.orders[0].id}/shipment`).set(auth()).send({}).expect(409);
     expect(res.body.message).toMatch(/not been paid/);
     o = await prisma.order.findUniqueOrThrow({ where: { id: online.orders[0].id } });
-    expect(o.orderStatus).toBe('CONFIRMED');
+    expect(o.orderStatus).toBe('PENDING');
   });
 
   it('handles returns to origin, polls silent shipments, and bulk-books orders', async () => {

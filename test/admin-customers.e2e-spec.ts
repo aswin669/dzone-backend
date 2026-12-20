@@ -99,7 +99,8 @@ describe('Admin Customers Directory API (E2E)', () => {
           postalCode: '560001',
           country: 'India',
         },
-        paymentMethod: 'ONLINE',
+        // A confirmed sale: unpaid ONLINE orders don't count until paid.
+        paymentMethod: 'COD',
         items: [{ productId: product.id, qty: 2 }],
       })
       .expect(201);

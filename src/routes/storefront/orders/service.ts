@@ -4,6 +4,7 @@ import type { IAuditAndOperationsRepository } from '../../../domain/repositories
 import type { ICartRepository } from '../../../domain/repositories/ICartRepository';
 import type { ICouponRepository } from '../../../domain/repositories/ICouponRepository';
 import type { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
+import type { IPaymentRepository } from '../../../domain/repositories/IPaymentRepository';
 import type { IProductRepository } from '../../../domain/repositories/IProductRepository';
 import type { IRefundRepository } from '../../../domain/repositories/IRefundRepository';
 import type { IStoreSettingsRepository } from '../../../domain/repositories/IStoreSettingsRepository';
@@ -13,6 +14,9 @@ import type {
   IOrderService,
   OrderActor,
   PlaceOrderInput,
+  PlaceOrderItemInput,
+  ShippingQuoteInput,
+  ShippingQuoteResult,
   UpdateOrderStatusInput,
 } from '../../../domain/services/IOrderService';
 import type {
@@ -23,10 +27,12 @@ import type {
 import type { CouponEntity } from '../../../domain/types/marketing';
 import type {
   AdminOrderDetail,
+  AwaitingPaymentInfo,
   CheckoutResult,
   OrderEntity,
   OrderEventActor,
   OrderTrackingInfo,
+  PaymentMethod,
   PaymentStatus,
   TrackingStage,
 } from '../../../domain/types/order';
@@ -105,6 +111,17 @@ export interface OrderServiceDeps {
   auditRepo?: IAuditAndOperationsRepository;
   affiliate?: OrderAffiliateHooks;
   shipping?: OrderShippingHooks;
+  /** Why an unpaid checkout's last payment attempt failed, for the customer's order views. */
+  paymentRepo?: Pick<IPaymentRepository, 'lastFailureByCheckout'>;
+  /** Minutes an ONLINE order waits for payment before it is cancelled. */
+  paymentWindowMinutes?: number;
+}
+
+export interface CourierRate {
+  /** Whole rupees. */
+  rate: number;
+  courierName: string | null;
+  etaDays: number | null;
 }
 
 /** What checkout and cancellation need from shipping (ShippingService). */
@@ -113,6 +130,16 @@ export interface OrderShippingHooks {
     address: { postalCode: string; country?: string | null },
     paymentMethod: 'COD' | 'ONLINE',
   ): Promise<void>;
+  /**
+   * The courier's price for one store's parcel to this address; null when
+   * there is none (courier service off or unreachable, or no courier serves it).
+   */
+  courierRate?(
+    store: StoreSlug,
+    items: Array<{ productId: string; qty: number }>,
+    address: { postalCode: string; country?: string | null },
+    paymentMethod: PaymentMethod,
+  ): Promise<CourierRate | null>;
   assertCancellable(orderId: string): Promise<void>;
   onOrderCancelled(orderId: string): Promise<void>;
 }
@@ -130,6 +157,8 @@ export class OrderService implements IOrderService {
   private readonly auditRepo?: IAuditAndOperationsRepository;
   private readonly affiliate?: OrderAffiliateHooks;
   private readonly shipping?: OrderShippingHooks;
+  private readonly paymentRepo?: Pick<IPaymentRepository, 'lastFailureByCheckout'>;
+  private readonly paymentWindowMinutes: number;
 
   constructor(deps: OrderServiceDeps) {
     this.orderRepo = deps.orderRepo;
@@ -142,6 +171,8 @@ export class OrderService implements IOrderService {
     this.auditRepo = deps.auditRepo;
     this.affiliate = deps.affiliate;
     this.shipping = deps.shipping;
+    this.paymentRepo = deps.paymentRepo;
+    this.paymentWindowMinutes = deps.paymentWindowMinutes ?? 60;
   }
 
   async placeOrder(
@@ -155,50 +186,16 @@ export class OrderService implements IOrderService {
     if (this.shipping) {
       await this.shipping.assertDeliverable(input.shippingAddress, input.paymentMethod);
     }
+    // Courier prices are fetched before the transaction: no network calls while it holds locks.
+    const courierRates = await this.courierRatesFor(
+      await this.resolveLines(input.items, input.originStore),
+      input.shippingAddress,
+      input.paymentMethod,
+    );
 
     const createdOrders = await runTransaction(async (tx) => {
       // 1. Resolve every line: product, variant, price and originating store.
-      const groupedByStore = new Map<StoreSlug, ResolvedLine[]>();
-
-      for (const item of input.items) {
-        const product = await this.productRepo.findById(item.productId, tx);
-        if (!product || product.status !== 'Active') {
-          throw new BadRequestError(`Product unavailable: ${item.productId}`);
-        }
-
-        const store = await this.resolveOriginStore(
-          product,
-          item.originStore ?? input.originStore,
-          tx,
-        );
-
-        let unitPrice = product.price;
-        let variantId: string | null = null;
-        let size = item.size ?? null;
-        let color = item.color ?? null;
-        const variants = product.variants ?? [];
-
-        if (variants.length > 0) {
-          const variant = variants.find(
-            (v) =>
-              (size === null || v.size === size) &&
-              (color === null || v.color === color),
-          );
-          if (!variant) {
-            throw new BadRequestError(
-              `Requested variant not found for ${product.name}`,
-            );
-          }
-          variantId = variant.id;
-          if (variant.price !== null) unitPrice = variant.price;
-          size = variant.size;
-          color = variant.color;
-        }
-
-        const lines = groupedByStore.get(store) ?? [];
-        lines.push({ product, variantId, size, color, unitPrice, qty: item.qty });
-        groupedByStore.set(store, lines);
-      }
+      const groupedByStore = await this.resolveLines(input.items, input.originStore, tx);
 
       // D-Zone sells to signed-in customers only; the other stores take guests.
       if (!userId && groupedByStore.has('d-zone')) {
@@ -231,6 +228,7 @@ export class OrderService implements IOrderService {
         const shippingFee = await this.computeShippingFee(
           group.store,
           group.subtotal,
+          courierRates.get(group.store)?.rate ?? null,
         );
         const total = round2(group.subtotal - group.discount + shippingFee);
         const orderNumber = await this.orderRepo.nextOrderNumber(group.store, tx);
@@ -252,9 +250,10 @@ export class OrderService implements IOrderService {
             shippingFee,
             total,
             paymentMethod: input.paymentMethod,
-            // ONLINE stays PENDING until a gateway confirms payment.
+            // ONLINE orders wait (PENDING) until the gateway confirms payment;
+            // the payment then confirms them. COD is confirmed straight away.
             paymentStatus: 'PENDING',
-            orderStatus: 'CONFIRMED',
+            orderStatus: input.paymentMethod === 'ONLINE' ? 'PENDING' : 'CONFIRMED',
             items: group.lines.map((l) => ({
               productId: l.product.id,
               name: l.product.name,
@@ -285,9 +284,9 @@ export class OrderService implements IOrderService {
           {
             orderId: order.id,
             fromStatus: null,
-            toStatus: 'CONFIRMED',
+            toStatus: order.orderStatus,
             actor: 'CUSTOMER',
-            note: 'Order placed',
+            note: order.orderStatus === 'PENDING' ? 'Order placed, awaiting payment' : 'Order placed',
           },
           tx,
         );
@@ -343,7 +342,8 @@ export class OrderService implements IOrderService {
     );
 
     if (this.auditRepo) {
-      for (const order of createdOrders) {
+      // Orders awaiting payment are announced when the payment confirms them.
+      for (const order of createdOrders.filter((o) => o.orderStatus === 'CONFIRMED')) {
         await this.auditRepo
           .createNotification({
             store: order.store,
@@ -359,15 +359,41 @@ export class OrderService implements IOrderService {
     return {
       checkoutId: createdOrders[0].checkoutId!,
       grandTotal,
-      orders: createdOrders,
+      orders: await this.withPaymentInfo(createdOrders),
     };
+  }
+
+  /** True for an ONLINE order still waiting for its payment. */
+  private awaitsPayment(o: Pick<OrderEntity, 'paymentMethod' | 'paymentStatus' | 'orderStatus'>): boolean {
+    return o.paymentMethod === 'ONLINE' && o.paymentStatus === 'PENDING' && o.orderStatus !== 'CANCELLED';
+  }
+
+  private payBy(createdAt: Date): Date {
+    return new Date(createdAt.getTime() + this.paymentWindowMinutes * 60_000);
+  }
+
+  /** Adds the pay-by time and the last failed attempt's reason to orders awaiting payment. */
+  private async withPaymentInfo(orders: OrderEntity[]): Promise<OrderEntity[]> {
+    const waiting = orders.filter((o) => this.awaitsPayment(o));
+    const failures =
+      waiting.length && this.paymentRepo
+        ? await this.paymentRepo.lastFailureByCheckout([
+            ...new Set(waiting.map((o) => o.checkoutId).filter((id): id is string => !!id)),
+          ])
+        : new Map<string, string>();
+    return orders.map((o) => {
+      const awaitingPayment: AwaitingPaymentInfo | null = this.awaitsPayment(o)
+        ? { payBy: this.payBy(o.createdAt), lastError: (o.checkoutId && failures.get(o.checkoutId)) || null }
+        : null;
+      return { ...o, awaitingPayment };
+    });
   }
 
   async getMyOrders(
     userId: string,
     store?: StoreSlug,
   ): Promise<OrderEntity[]> {
-    return this.orderRepo.findByUser(userId, store);
+    return this.withPaymentInfo(await this.orderRepo.findByUser(userId, store));
   }
 
   async getMyOrderById(userId: string, orderId: string): Promise<OrderEntity> {
@@ -378,7 +404,7 @@ export class OrderService implements IOrderService {
     if (order.userId !== userId) {
       throw new ForbiddenError('You do not have access to this order');
     }
-    return order;
+    return (await this.withPaymentInfo([order]))[0];
   }
 
   async trackByOrderNumber(orderNumber: string): Promise<OrderTrackingInfo> {
@@ -386,7 +412,11 @@ export class OrderService implements IOrderService {
     if (!order) {
       throw new NotFoundError(`Order ${orderNumber} not found`);
     }
-    return order;
+    // No failure reason or checkout id here: anyone with an order number can look it up.
+    return {
+      ...order,
+      awaitingPayment: this.awaitsPayment(order) ? { payBy: this.payBy(order.createdAt), lastError: null } : null,
+    };
   }
 
   async cancelMyOrder(
@@ -453,6 +483,19 @@ export class OrderService implements IOrderService {
     }
 
     const { cancelReason, ...tracking } = input;
+
+    // An ONLINE order awaiting payment moves forward only once it is paid.
+    if (existing.paymentMethod === 'ONLINE' && existing.orderStatus === 'PENDING') {
+      const paid = PAID_STATES.includes(tracking.paymentStatus ?? existing.paymentStatus);
+      const forward = tracking.orderStatus !== undefined && tracking.orderStatus !== 'PENDING' && tracking.orderStatus !== 'CANCELLED';
+      if (forward && !paid) {
+        throw new BadRequestError(
+          'This order is waiting for its online payment. It can move forward once it is paid, or be cancelled.',
+        );
+      }
+      // Marking it paid (payment confirmed outside the gateway) confirms it.
+      if (paid && tracking.orderStatus === undefined) tracking.orderStatus = 'CONFIRMED';
+    }
     const nextStatus = tracking.orderStatus;
 
     if (
@@ -553,6 +596,8 @@ export class OrderService implements IOrderService {
         return false;
       }
       await this.cancelWithRestock(order, { reason, actor: 'SYSTEM', adminUserId: null }, tx);
+      // Never paid: the customer gets the coupon use back.
+      await this.couponRepo.releaseRedemption(order.id, tx);
       return true;
     });
   }
@@ -629,7 +674,7 @@ export class OrderService implements IOrderService {
   private async resolveOriginStore(
     product: ProductEntity,
     requested: StoreSlug | undefined,
-    tx: PrismaTransactionClient,
+    tx?: PrismaTransactionClient,
   ): Promise<StoreSlug> {
     if (requested) {
       const ok = await this.productRepo.isPurchasableInStore(
@@ -698,14 +743,133 @@ export class OrderService implements IOrderService {
     return coupon;
   }
 
+  /**
+   * Free at or above the store's threshold; otherwise the courier's price for
+   * the parcel, or the store's flat fee when there is no courier price.
+   */
   private async computeShippingFee(
     store: StoreSlug,
     subtotal: number,
+    courierRate: number | null,
   ): Promise<number> {
-    const settings = await this.storeSettingsRepo.findByStore(store);
     const { freeShippingThreshold, standardShippingFee } =
-      settings ?? DEFAULT_SHIPPING[store];
-    return subtotal >= freeShippingThreshold ? 0 : standardShippingFee;
+      await this.shippingSettings(store);
+    if (subtotal >= freeShippingThreshold) return 0;
+    return courierRate ?? standardShippingFee;
+  }
+
+  private async shippingSettings(
+    store: StoreSlug,
+  ): Promise<{ freeShippingThreshold: number; standardShippingFee: number }> {
+    const settings = await this.storeSettingsRepo.findByStore(store);
+    return settings ?? DEFAULT_SHIPPING[store];
+  }
+
+  /**
+   * Resolves every line to its product, variant, unit price and originating
+   * store, grouped by store. Throws when a product or variant can't be sold.
+   */
+  private async resolveLines(
+    items: PlaceOrderItemInput[],
+    originStore: StoreSlug | undefined,
+    tx?: PrismaTransactionClient,
+  ): Promise<Map<StoreSlug, ResolvedLine[]>> {
+    const groupedByStore = new Map<StoreSlug, ResolvedLine[]>();
+    for (const item of items) {
+      const product = await this.productRepo.findById(item.productId, tx);
+      if (!product || product.status !== 'Active') {
+        throw new BadRequestError(`Product unavailable: ${item.productId}`);
+      }
+
+      const store = await this.resolveOriginStore(
+        product,
+        item.originStore ?? originStore,
+        tx,
+      );
+
+      let unitPrice = product.price;
+      let variantId: string | null = null;
+      let size = item.size ?? null;
+      let color = item.color ?? null;
+      const variants = product.variants ?? [];
+
+      if (variants.length > 0) {
+        const variant = variants.find(
+          (v) =>
+            (size === null || v.size === size) &&
+            (color === null || v.color === color),
+        );
+        if (!variant) {
+          throw new BadRequestError(
+            `Requested variant not found for ${product.name}`,
+          );
+        }
+        variantId = variant.id;
+        if (variant.price !== null) unitPrice = variant.price;
+        size = variant.size;
+        color = variant.color;
+      }
+
+      const lines = groupedByStore.get(store) ?? [];
+      lines.push({ product, variantId, size, color, unitPrice, qty: item.qty });
+      groupedByStore.set(store, lines);
+    }
+    return groupedByStore;
+  }
+
+  /** The courier's price for each store's parcel; a store is missing when there is none. */
+  private async courierRatesFor(
+    groups: Map<StoreSlug, ResolvedLine[]>,
+    address: { postalCode: string; country?: string | null },
+    paymentMethod: PaymentMethod,
+  ): Promise<Map<StoreSlug, CourierRate>> {
+    const rates = new Map<StoreSlug, CourierRate>();
+    if (!this.shipping?.courierRate) return rates;
+    for (const [store, lines] of groups) {
+      const rate = await this.shipping.courierRate(
+        store,
+        lines.map((l) => ({ productId: l.product.id, qty: l.qty })),
+        address,
+        paymentMethod,
+      );
+      if (rate) rates.set(store, rate);
+    }
+    return rates;
+  }
+
+  /**
+   * What checkout will charge for delivery to this address, per store and in
+   * total. Uses the same rules as placeOrder, so the amounts match.
+   */
+  async quoteShipping(input: ShippingQuoteInput): Promise<ShippingQuoteResult> {
+    if (!input.items.length) throw new BadRequestError('Cart is empty');
+    const address = { postalCode: input.pincode, country: 'India' };
+    const groups = await this.resolveLines(input.items, input.originStore);
+    const rates = await this.courierRatesFor(groups, address, input.paymentMethod);
+
+    const stores: ShippingQuoteResult['stores'] = [];
+    for (const [store, lines] of groups) {
+      const subtotal = round2(lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0));
+      const { freeShippingThreshold } = await this.shippingSettings(store);
+      const rate = rates.get(store) ?? null;
+      stores.push({
+        store,
+        subtotal,
+        freeShippingThreshold,
+        shippingFee: await this.computeShippingFee(store, subtotal, rate?.rate ?? null),
+        courierName: rate?.courierName ?? null,
+        etaDays: rate?.etaDays ?? null,
+        courierPriced: rate !== null,
+      });
+    }
+    const etas = stores.map((s) => s.etaDays).filter((d): d is number => d !== null);
+    return {
+      pincode: input.pincode,
+      paymentMethod: input.paymentMethod,
+      shippingFee: round2(stores.reduce((sum, s) => sum + s.shippingFee, 0)),
+      etaDays: etas.length ? Math.max(...etas) : null,
+      stores,
+    };
   }
 
   /**

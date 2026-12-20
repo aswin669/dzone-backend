@@ -153,11 +153,20 @@ describe('Storefront Orders & Multi-Store Split Checkout API (E2E)', () => {
       .expect(200);
     expect(adminDetailRes.body.data.user.email).toBe('rider@dzone.test');
 
-    // Admin update status + tracking stages
+    // An unpaid ONLINE order waits for payment and can't be shipped yet.
+    expect(adminDetailRes.body.data.orderStatus).toBe('PENDING');
+    await request(app.server)
+      .patch(`/api/admin/orders/${orderId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ orderStatus: 'SHIPPED' })
+      .expect(400);
+
+    // Admin update status + tracking stages, recording the payment received
     const statusRes = await request(app.server)
       .patch(`/api/admin/orders/${orderId}/status`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({
+        paymentStatus: 'PAID',
         orderStatus: 'SHIPPED',
         courier: 'BlueDart Express',
         awb: 'BLU-88421094',

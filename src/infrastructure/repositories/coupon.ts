@@ -91,6 +91,21 @@ export class CouponRepository implements ICouponRepository {
     });
   }
 
+  async releaseRedemption(orderId: string, tx: PrismaTransactionClient): Promise<void> {
+    const redemption = await tx.couponRedemption.findUnique({ where: { orderId } });
+    if (!redemption) return;
+    await tx.couponRedemption.delete({ where: { orderId } });
+    const others = await tx.couponRedemption.count({
+      where: { couponId: redemption.couponId, checkoutId: redemption.checkoutId },
+    });
+    if (others === 0) {
+      await tx.$executeRaw`
+        UPDATE "coupons"
+        SET "usedCount" = GREATEST("usedCount" - 1, 0), "updatedAt" = NOW()
+        WHERE "id" = ${redemption.couponId}`;
+    }
+  }
+
   async create(data: CreateCouponData): Promise<CouponEntity> {
     const row = await prisma.coupon.create({
       data: {

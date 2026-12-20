@@ -20,6 +20,8 @@ import {
 } from '../../../utils/errors';
 
 const DAY_MS = 86_400_000;
+/** How long a courier price is reused: long enough that the order charges what checkout showed. */
+const RATE_TTL_MS = 6 * 3_600_000;
 const STORE_NAMES: Record<string, string> = {
   'd-zone': 'D-Zone',
   'dream-moto': 'Dream Moto',
@@ -143,6 +145,11 @@ export interface ShipmentView {
  */
 export class ShippingService {
   private readonly pincodeCache = new Map<string, { at: number; value: PincodeCheck }>();
+  /** Courier prices by pincode, weight and COD; checkout's quote and the order then agree. */
+  private readonly rateCache = new Map<
+    string,
+    { at: number; value: { rate: number; courierName: string | null; etaDays: number | null } | null }
+  >();
 
   constructor(private readonly deps: ShippingServiceDeps) {}
 
@@ -219,24 +226,7 @@ export class ShippingService {
   }
 
   async suggestPackage(order: OrderEntity): Promise<{ pkg: PackageDims; missing: string[] }> {
-    const settings = await this.deps.settingsRepo.findByStore(order.store);
-    const def = {
-      ...DEFAULT_PACKAGE,
-      ...(((settings?.shippingConfig as { defaultPackage?: Partial<PackageDims> } | null)?.defaultPackage) ?? {}),
-    };
-    const products = await this.deps.productRepo.findByIds([...new Set(order.items.map((i) => i.productId))]);
-    const byId = new Map(products.map((p) => [p.id, p]));
-
-    let grams = 0;
-    const missing: string[] = [];
-    for (const item of order.items) {
-      const w = byId.get(item.productId)?.shippingWeightGrams;
-      if (w && w > 0) grams += w * item.qty;
-      else {
-        grams += def.weightGrams * item.qty;
-        missing.push(item.name);
-      }
-    }
+    const { grams, missing, def, byId } = await this.weigh(order.store, order.items);
 
     // One unit of one product: use its own box when it has one.
     const units = order.items.reduce((n, i) => n + i.qty, 0);
@@ -246,6 +236,68 @@ export class ShippingService {
         ? { lengthCm: only.packageLengthCm, widthCm: only.packageWidthCm, heightCm: only.packageHeightCm }
         : { lengthCm: def.lengthCm, widthCm: def.widthCm, heightCm: def.heightCm };
     return { pkg: { weightGrams: Math.max(1, Math.round(grams)), ...box }, missing };
+  }
+
+  /** Parcel weight from each product's shipping weight, or the store's default package for those without one. */
+  private async weigh(store: StoreSlug, items: Array<{ productId: string; qty: number; name?: string }>) {
+    const settings = await this.deps.settingsRepo.findByStore(store);
+    const def = {
+      ...DEFAULT_PACKAGE,
+      ...(((settings?.shippingConfig as { defaultPackage?: Partial<PackageDims> } | null)?.defaultPackage) ?? {}),
+    };
+    const products = await this.deps.productRepo.findByIds([...new Set(items.map((i) => i.productId))]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+
+    let grams = 0;
+    const missing: string[] = [];
+    for (const item of items) {
+      const product = byId.get(item.productId);
+      const w = product?.shippingWeightGrams;
+      if (w && w > 0) grams += w * item.qty;
+      else {
+        grams += def.weightGrams * item.qty;
+        missing.push(item.name ?? product?.name ?? item.productId);
+      }
+    }
+    return { grams, missing, def, byId };
+  }
+
+  /**
+   * What the courier charges to deliver this store's parcel: the price of
+   * Shiprocket's recommended courier for the lane (the cheapest when it
+   * recommends none), rounded up to whole rupees. COD orders are priced with
+   * a COD-capable courier. Null when shipping is off, the courier API is
+   * unreachable, or nobody delivers there; checkout then uses the flat fee.
+   */
+  async courierRate(
+    store: StoreSlug,
+    items: Array<{ productId: string; qty: number }>,
+    address: { postalCode: string; country?: string | null },
+    paymentMethod: PaymentMethod,
+  ): Promise<{ rate: number; courierName: string | null; etaDays: number | null } | null> {
+    const pin = address.postalCode.replace(/\s/g, '');
+    const india = !address.country || /^(india|in|bharat)$/i.test(address.country.trim());
+    if (!india || !/^[1-9]\d{5}$/.test(pin) || !this.isEnabled() || !items.length) return null;
+
+    const { grams } = await this.weigh(store, items);
+    const cod = paymentMethod === 'COD';
+    const key = `${pin}|${Math.max(1, Math.round(grams))}|${cod ? 1 : 0}`;
+    const cached = this.rateCache.get(key);
+    if (cached && Date.now() - cached.at < RATE_TTL_MS) return cached.value;
+
+    let list: CourierOption[];
+    try {
+      list = await this.deps.provider.serviceability({ deliveryPincode: pin, weightKg: grams / 1000, cod });
+    } catch {
+      return null; // never block a sale because the courier API is down
+    }
+    const usable = (cod ? list.filter((c) => c.codAvailable) : list).filter((c) => c.rate > 0);
+    const pick =
+      usable.find((c) => c.recommended) ?? [...usable].sort((a, b) => a.rate - b.rate)[0];
+    const value = pick ? { rate: Math.ceil(pick.rate), courierName: pick.name, etaDays: pick.etaDays } : null;
+    if (this.rateCache.size > 5000) this.rateCache.clear();
+    this.rateCache.set(key, { at: Date.now(), value });
+    return value;
   }
 
   /**

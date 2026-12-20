@@ -48,7 +48,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     const orderWhere: Prisma.OrderWhereInput = {
       ...storeFilter,
       createdAt: { gte: since },
-      orderStatus: { not: PrismaOrderStatus.CANCELLED },
+      orderStatus: { notIn: [PrismaOrderStatus.CANCELLED, PrismaOrderStatus.PENDING] },
     };
 
     const [
@@ -128,7 +128,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
         where: {
           ...storeFilter,
           createdAt: { gte: prevSince, lt: since },
-          orderStatus: { not: PrismaOrderStatus.CANCELLED },
+          orderStatus: { notIn: [PrismaOrderStatus.CANCELLED, PrismaOrderStatus.PENDING] },
         },
         _sum: { total: true },
       }),
@@ -141,7 +141,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
           order: {
             ...storeFilter,
             createdAt: { gte: since },
-            orderStatus: { not: PrismaOrderStatus.CANCELLED },
+            orderStatus: { notIn: [PrismaOrderStatus.CANCELLED, PrismaOrderStatus.PENDING] },
           },
         },
         include: {
@@ -185,12 +185,12 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     ];
 
     for (const o of currentOrders) {
-      if (o.orderStatus === PrismaOrderStatus.CANCELLED) continue;
+      // Cancelled orders, and orders still awaiting online payment, are not sales.
+      if (o.orderStatus === PrismaOrderStatus.CANCELLED || o.orderStatus === PrismaOrderStatus.PENDING) continue;
       const amt = Number(o.total);
       totalRevenue += amt;
       validOrders += 1;
       if (
-        o.orderStatus === PrismaOrderStatus.PENDING ||
         o.orderStatus === PrismaOrderStatus.CONFIRMED ||
         o.orderStatus === PrismaOrderStatus.PROCESSING
       ) {

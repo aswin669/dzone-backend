@@ -304,6 +304,8 @@ export function registerDi(fastify: FastifyInstance): void {
     auditRepo,
     affiliate: affiliateService,
     shipping: shippingService,
+    paymentRepo,
+    paymentWindowMinutes: Number(process.env.PAYMENT_WINDOW_MINUTES ?? 60),
   });
   const refundService = new RefundService({
     orderRepo,

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
 import { BadRequestError } from '../../../utils/errors';
+import { shippingQuoteBodySchema } from '../orders/dto';
 
 const pincodeQuery = z.object({ pincode: z.string().trim().min(1).max(10) });
 
@@ -17,6 +18,19 @@ export const storefrontShippingController: FastifyPluginAsync = async (fastify) 
       const q = pincodeQuery.safeParse(request.query);
       if (!q.success) throw new BadRequestError('Enter a pincode');
       return { status: 'success', data: await fastify.di.shippingService.checkPincode(q.data.pincode) };
+    },
+  );
+
+  fastify.post(
+    '/quote',
+    {
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: { tags: ['Shipping'], summary: 'Exact delivery charge for this cart and pincode, as checkout will charge it' },
+    },
+    async (request) => {
+      const body = shippingQuoteBodySchema.safeParse(request.body);
+      if (!body.success) throw new BadRequestError(body.error.issues[0]?.message ?? 'Invalid quote request');
+      return { status: 'success', data: await fastify.di.orderService.quoteShipping(body.data) };
     },
   );
 };
