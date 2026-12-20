@@ -5,7 +5,7 @@ import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { setupAdminUser } from './helpers/test-users';
 
 /**
- * Phase 1: subcategories as real rows, the publish rule, strict
+ * Phase 1: a flat category list (no subcategories), the publish rule, strict
  * category/storefront placement, storefront assignment (single and bulk)
  * and guarded storefront removal on categories.
  */
@@ -40,8 +40,6 @@ describe('Multi-Storefront Catalog (E2E)', () => {
       id: string;
       slug: string;
       stores: string[];
-      subcategories: string[];
-      children: Array<{ id: string; name: string; slug: string; stores: string[] }>;
     };
   }
 
@@ -63,121 +61,39 @@ describe('Multi-Storefront Catalog (E2E)', () => {
     return res.body;
   }
 
-  it('turns subcategory names into rows, adds/renames/guards them, and keeps the legacy names list', async () => {
+  it('keeps categories flat: no subcategory endpoint, fields or filters', async () => {
+    // Old clients may still send subcategory fields; they are ignored.
     const cat = await createCategory({
       stores: ['dream-moto'],
       name: 'Helmets',
       slug: 'helmets',
-      subcategories: ['Full Face', 'Modular', 'full face'],
+      subcategories: ['Full Face', 'Modular'],
     });
-    expect(cat.subcategories).toEqual(['Full Face', 'Modular']);
-    expect(cat.children.map((c) => c.slug)).toEqual([
-      'helmets-full-face',
-      'helmets-modular',
-    ]);
-    expect(cat.children[0].stores).toEqual(['dream-moto']);
-
-    // Admin list returns top-level categories only, with children nested.
-    const list = await request(app.server)
-      .get('/api/admin/categories')
-      .set(auth())
-      .expect(200);
-    expect(list.body.data).toHaveLength(1);
-    expect(list.body.data[0].children).toHaveLength(2);
-
-    const open = await request(app.server)
-      .post(`/api/admin/categories/${cat.id}/subcategories`)
-      .set(auth())
-      .send({ name: 'Open Face', image: 'https://cdn.example.com/open.jpg' })
-      .expect(201);
-    expect(open.body.data.parentId).toBe(cat.id);
-    expect(open.body.data.slug).toBe('helmets-open-face');
+    expect(cat).not.toHaveProperty('subcategories');
+    expect(cat).not.toHaveProperty('children');
+    expect(cat).not.toHaveProperty('parentId');
+    expect(await prisma.category.count()).toBe(1);
 
     await request(app.server)
       .post(`/api/admin/categories/${cat.id}/subcategories`)
       .set(auth())
-      .send({ name: 'open face' })
-      .expect(409);
-    await request(app.server)
-      .post(`/api/admin/categories/${open.body.data.id}/subcategories`)
-      .set(auth())
-      .send({ name: 'Too Deep' })
-      .expect(400);
+      .send({ name: 'Open Face' })
+      .expect(404);
 
-    // A product filed under "Modular" by legacy name gets the row's id.
     const product = (
       await createProduct({
         stores: ['dream-moto'],
         categoryId: cat.id,
-        subcategory: 'modular',
+        subcategory: 'Modular',
+        placements: [{ store: 'dream-moto', categoryId: cat.id, subcategoryId: cat.id }],
       })
     ).data;
-    const modular = cat.children[1];
-    expect(product.subcategoryId).toBe(modular.id);
-    expect(product.subcategory).toBe('Modular');
-
-    // Renaming the subcategory renames it on the product too.
-    await request(app.server)
-      .patch(`/api/admin/categories/${modular.id}`)
-      .set(auth())
-      .send({ name: 'Flip-Up' })
-      .expect(200);
-    const renamed = await prisma.product.findUniqueOrThrow({
-      where: { id: product.id },
-    });
-    expect(renamed.subcategory).toBe('Flip-Up');
-
-    // Subcategories inherit storefronts; setting them directly is refused.
-    await request(app.server)
-      .patch(`/api/admin/categories/${modular.id}`)
-      .set(auth())
-      .send({ stores: ['d-zone'] })
-      .expect(400);
-
-    // Dropping a subcategory still used by a product is refused.
-    await request(app.server)
-      .patch(`/api/admin/categories/${cat.id}`)
-      .set(auth())
-      .send({ subcategories: ['Full Face', 'Open Face'] })
-      .expect(409);
-
-    const parent = await prisma.category.findUniqueOrThrow({
-      where: { id: cat.id },
-    });
-    expect(parent.subcategories).toEqual(['Full Face', 'Flip-Up', 'Open Face']);
-  });
-
-  it('rejects unknown or foreign subcategories and subcategories used as categories', async () => {
-    const moto = await createCategory({
-      stores: ['dream-moto'],
-      name: 'Gloves',
-      slug: 'gloves',
-      subcategories: ['Summer'],
-    });
-    const decor = await createCategory({
-      stores: ['dream-decore'],
-      name: 'Lamps',
-      slug: 'lamps',
-      subcategories: ['Table'],
-    });
-
-    await createProduct(
-      { stores: ['dream-moto'], categoryId: moto.id, subcategory: 'Winter' },
-      400,
-    );
-    await createProduct(
-      {
-        stores: ['dream-moto'],
-        categoryId: moto.id,
-        subcategoryId: decor.children[0].id,
-      },
-      400,
-    );
-    const body = await createProduct(
-      { stores: ['dream-moto'], categoryId: moto.children[0].id },
-      400,
-    );
-    expect(body.message).toMatch(/top-level category/);
+    expect(product.categoryId).toBe(cat.id);
+    expect(product).not.toHaveProperty('subcategory');
+    expect(product).not.toHaveProperty('subcategoryId');
+    expect(product.placements).toEqual([
+      { store: 'dream-moto', categoryId: cat.id, category: { id: cat.id, name: 'Helmets', slug: 'helmets' } },
+    ]);
   });
 
   it('lets a Draft have no storefront but refuses to publish it until one is chosen', async () => {
@@ -354,12 +270,11 @@ describe('Multi-Storefront Catalog (E2E)', () => {
     expect(ok.body.data[0].stores).toEqual(['dream-moto', 'd-zone']);
   });
 
-  it('previews and guards removing a storefront from a category, and syncs it to subcategories', async () => {
+  it('previews and guards removing a storefront from a category', async () => {
     const cat = await createCategory({
       stores: ['d-zone', 'dream-moto'],
       name: 'Utility',
       slug: 'utility',
-      subcategories: ['Hooks'],
     });
     await createProduct({ stores: ['d-zone'], categoryId: cat.id });
 
@@ -383,50 +298,38 @@ describe('Multi-Storefront Catalog (E2E)', () => {
       .send({ stores: ['dream-moto'], confirmStoreRemoval: true })
       .expect(200);
     expect(ok.body.data.stores).toEqual(['dream-moto']);
-    expect(ok.body.data.children[0].stores).toEqual(['dream-moto']);
 
     // The product still exists; it is simply no longer shown on D-Zone.
     expect(await prisma.product.count({ where: { categoryId: cat.id } })).toBe(1);
   });
 
-  it('serves a subcategory page by slug and filters admin lists by subcategory and stock', async () => {
-    const cat = await createCategory({
+  it('serves a category page by slug and filters admin lists by category and stock', async () => {
+    const gear = await createCategory({
       stores: ['dream-moto'],
       name: 'Riding Gear',
       slug: 'riding-gear',
-      subcategories: ['Jackets', 'Boots'],
     });
-    const [jackets, boots] = cat.children;
-    const jacket = (
-      await createProduct({
-        stores: ['dream-moto'],
-        categoryId: cat.id,
-        subcategoryId: jackets.id,
-        stock: 0,
-      })
-    ).data;
-    await createProduct({
+    const boots = await createCategory({
       stores: ['dream-moto'],
-      categoryId: cat.id,
-      subcategoryId: boots.id,
+      name: 'Boots',
+      slug: 'boots',
     });
+    const jacket = (
+      await createProduct({ stores: ['dream-moto'], categoryId: gear.id, stock: 0 })
+    ).data;
+    await createProduct({ stores: ['dream-moto'], categoryId: boots.id });
 
-    const sub = await request(app.server)
-      .get(`/api/products?store=dream-moto&category=${jackets.slug}`)
+    const page = await request(app.server)
+      .get(`/api/products?store=dream-moto&category=${gear.slug}`)
       .expect(200);
-    expect(sub.body.data.map((p: { id: string }) => p.id)).toEqual([jacket.id]);
+    expect(page.body.data.map((p: { id: string }) => p.id)).toEqual([jacket.id]);
 
-    const byParent = await request(app.server)
-      .get(`/api/products?store=dream-moto&category=${cat.slug}`)
-      .expect(200);
-    expect(byParent.body.data).toHaveLength(2);
-
-    const bySub = await request(app.server)
-      .get(`/api/admin/products?subcategoryId=${jackets.id}`)
+    const byCategory = await request(app.server)
+      .get(`/api/admin/products?categoryId=${boots.id}`)
       .set(auth())
       .expect(200);
-    expect(bySub.body.data).toHaveLength(1);
-    expect(bySub.body.data[0].subcategoryId).toBe(jackets.id);
+    expect(byCategory.body.data).toHaveLength(1);
+    expect(byCategory.body.data[0].categoryId).toBe(boots.id);
 
     const out = await request(app.server)
       .get('/api/admin/products?stock=out')

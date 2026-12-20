@@ -151,7 +151,6 @@ async function main() {
       image:
         'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=900&q=80',
       description: 'ECE 22.06 & DOT certified full face, modular, and touring helmets.',
-      subcategories: ['Full Face', 'Modular', 'Adventure'],
       sortOrder: 1,
     },
     {
@@ -162,7 +161,6 @@ async function main() {
       image:
         'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=900&q=80',
       description: 'CE Level 2 armored mesh and all-weather touring jackets.',
-      subcategories: ['Mesh', 'All-Weather', 'Leather'],
       sortOrder: 2,
     },
     {
@@ -173,7 +171,6 @@ async function main() {
       image:
         'https://images.unsplash.com/photo-1547549082-6bc09f2049ae?auto=format&fit=crop&w=900&q=80',
       description: 'Kevlar knuckle-protected touring and track gloves.',
-      subcategories: ['Touring', 'Racing', 'Urban'],
       sortOrder: 3,
     },
     {
@@ -184,7 +181,6 @@ async function main() {
       image:
         'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=900&q=80',
       description: 'Warm minimalist floor lamps, pendants, and wall sconces.',
-      subcategories: ['Floor Lamps', 'Pendant Lights', 'Wall Sconces'],
       sortOrder: 1,
     },
     {
@@ -195,7 +191,6 @@ async function main() {
       image:
         'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?auto=format&fit=crop&w=900&q=80',
       description: 'Sculptural coffee tables, lounge chairs, and consoles.',
-      subcategories: ['Coffee Tables', 'Lounge Chairs', 'Consoles'],
       sortOrder: 2,
     },
     {
@@ -206,7 +201,6 @@ async function main() {
       image:
         'https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&w=900&q=80',
       description: 'Handcrafted stoneware vases and indoor planters.',
-      subcategories: ['Vases', 'Indoor Planters'],
       sortOrder: 3,
     },
   ];
@@ -222,7 +216,6 @@ async function main() {
         icon: cat.icon,
         image: cat.image,
         description: cat.description,
-        subcategories: cat.subcategories,
         sortOrder: cat.sortOrder,
         status: CategoryStatus.Active,
       },
@@ -240,7 +233,6 @@ async function main() {
     {
       store: StoreType.dream_moto,
       categoryKey: `${StoreType.dream_moto}:helmets`,
-      subcategory: 'Full Face',
       name: 'Apex Carbon Pro Helmet',
       slug: 'apex-carbon-pro-helmet',
       sku: 'DM-HLM-001',
@@ -274,7 +266,6 @@ async function main() {
     {
       store: StoreType.dream_moto,
       categoryKey: `${StoreType.dream_moto}:riding-jackets`,
-      subcategory: 'Mesh',
       name: 'Monsoon AirFlow CE-2 Jacket',
       slug: 'monsoon-airflow-ce2-jacket',
       sku: 'DM-JKT-002',
@@ -305,7 +296,6 @@ async function main() {
     {
       store: StoreType.dream_moto,
       categoryKey: `${StoreType.dream_moto}:riding-gloves`,
-      subcategory: 'Touring',
       name: 'TrackPro Kevlar Touring Gloves',
       slug: 'trackpro-kevlar-touring-gloves',
       sku: 'DM-GLV-003',
@@ -334,7 +324,6 @@ async function main() {
     {
       store: StoreType.dream_decore,
       categoryKey: `${StoreType.dream_decore}:lighting`,
-      subcategory: 'Floor Lamps',
       name: 'Aurum Brass Arc Floor Lamp',
       slug: 'aurum-brass-arc-floor-lamp',
       sku: 'DD-LMP-001',
@@ -364,7 +353,6 @@ async function main() {
     {
       store: StoreType.dream_decore,
       categoryKey: `${StoreType.dream_decore}:furniture`,
-      subcategory: 'Coffee Tables',
       name: 'Travertine Fluted Coffee Table',
       slug: 'travertine-fluted-coffee-table',
       sku: 'DD-FRN-002',
@@ -393,7 +381,6 @@ async function main() {
     {
       store: StoreType.dream_decore,
       categoryKey: `${StoreType.dream_decore}:ceramics`,
-      subcategory: 'Vases',
       name: 'Sculptural Matte Stoneware Vase',
       slug: 'sculptural-matte-stoneware-vase',
       sku: 'DD-CRM-003',
@@ -433,7 +420,6 @@ async function main() {
           store: p.store,
           stores: [p.store],
           categoryId,
-          subcategory: p.subcategory,
           name: p.name,
           slug: p.slug,
           sku: p.sku,

@@ -55,7 +55,6 @@ describe('Admin Categories API (E2E)', () => {
         name: 'Helmets',
         slug: 'helmets',
         icon: '◒',
-        subcategories: ['Full Face', 'Modular'],
       })
       .expect(201);
 

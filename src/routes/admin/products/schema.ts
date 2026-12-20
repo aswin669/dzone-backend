@@ -32,8 +32,6 @@ export const productEntitySchema = {
         slug: { type: 'string' },
       },
     },
-    subcategoryId: { type: ['string', 'null'] },
-    subcategory: { type: ['string', 'null'] },
     placements: {
       type: 'array',
       items: {
@@ -45,8 +43,6 @@ export const productEntitySchema = {
             type: 'object',
             properties: { id: { type: 'string' }, name: { type: 'string' }, slug: { type: 'string' } },
           },
-          subcategoryId: { type: ['string', 'null'] },
-          subcategory: { type: ['string', 'null'] },
         },
       },
     },

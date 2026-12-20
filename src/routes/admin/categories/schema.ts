@@ -13,28 +13,19 @@ const categoryBaseProperties = {
   image: { type: ['string', 'null'] },
   bannerImage: { type: ['string', 'null'] },
   description: { type: ['string', 'null'] },
-  subcategories: { type: 'array', items: { type: 'string' } },
   status: { type: 'string', enum: ['Active', 'Inactive'] },
   isVisible: { type: 'boolean' },
   sortOrder: { type: 'integer' },
   seoTitle: { type: ['string', 'null'] },
   seoDescription: { type: ['string', 'null'] },
-  parentId: { type: ['string', 'null'] },
   productCount: { type: 'integer' },
   createdAt: { type: 'string', format: 'date-time' },
   updatedAt: { type: 'string', format: 'date-time' },
-} as const;
-
-/** A subcategory (no further nesting). */
-export const subcategoryEntitySchema = {
-  type: 'object',
-  properties: categoryBaseProperties,
 } as const;
 
 export const categoryEntitySchema = {
   type: 'object',
   properties: {
     ...categoryBaseProperties,
-    children: { type: 'array', items: subcategoryEntitySchema },
   },
 } as const;

@@ -8,7 +8,6 @@ import type {
 export interface StorefrontProductListInput {
   store?: StoreSlug;
   category?: string;
-  subcategory?: string;
   search?: string;
   minPrice?: number;
   maxPrice?: number;

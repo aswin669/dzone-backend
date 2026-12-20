@@ -22,9 +22,7 @@ import { resolveStoresFromRow, toPrismaStore } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
-type CategoryRow = Category & {
-  children?: Category[];
-};
+type CategoryRow = Category;
 
 type Counts = Map<string, number>;
 
@@ -33,14 +31,13 @@ interface CountOpts {
   onlyActive?: boolean;
 }
 
-/** Product counts for these rows and their children, per placement. */
+/** Product counts for these rows, per placement. */
 async function loadCounts(
   rows: CategoryRow[],
   opts: CountOpts,
   tx?: PrismaTransactionClient,
 ): Promise<Counts> {
-  const ids = rows.flatMap((r) => [r.id, ...(r.children?.map((c) => c.id) ?? [])]);
-  return countProductsByCategory(tx ?? prisma, ids, opts);
+  return countProductsByCategory(tx ?? prisma, rows.map((r) => r.id), opts);
 }
 
 const ORDER: Prisma.CategoryOrderByWithRelationInput[] = [
@@ -51,7 +48,6 @@ const ORDER: Prisma.CategoryOrderByWithRelationInput[] = [
 function mapCategory(row: CategoryRow, counts: Counts): CategoryEntity {
   const stores = resolveStoresFromRow(row.stores, row.store);
   const count = counts.get(row.id) ?? 0;
-  const children = row.children?.map((c) => mapCategory(c, counts));
 
   return {
     id: row.id,
@@ -63,35 +59,20 @@ function mapCategory(row: CategoryRow, counts: Counts): CategoryEntity {
     image: row.image,
     bannerImage: row.bannerImage,
     description: row.description,
-    subcategories: children ? children.map((c) => c.name) : row.subcategories,
     status: row.status as CategoryStatus,
     isVisible: row.isVisible,
     sortOrder: row.sortOrder,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
-    parentId: row.parentId,
-    ...(children ? { children } : {}),
     productCount: count,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
 
-/** Builds the `include` that loads (filtered) children. */
-function buildInclude(opts: { onlyVisible?: boolean }) {
-  return {
-    children: {
-      where: opts.onlyVisible
-        ? { status: PrismaCategoryStatus.Active, isVisible: true }
-        : undefined,
-      orderBy: ORDER,
-    },
-  } satisfies Prisma.CategoryInclude;
-}
-
 export class CategoryRepository implements ICategoryRepository {
   async findMany(filter: CategoryFilter): Promise<CategoryEntity[]> {
-    const where: Prisma.CategoryWhereInput = { parentId: null };
+    const where: Prisma.CategoryWhereInput = {};
 
     if (filter.store) {
       where.stores = { has: toPrismaStore(filter.store) };
@@ -107,18 +88,12 @@ export class CategoryRepository implements ICategoryRepository {
         { name: { contains: filter.search, mode: 'insensitive' } },
         { slug: { contains: filter.search, mode: 'insensitive' } },
         { description: { contains: filter.search, mode: 'insensitive' } },
-        {
-          children: {
-            some: { name: { contains: filter.search, mode: 'insensitive' } },
-          },
-        },
       ];
     }
 
     const rows = await prisma.category.findMany({
       where,
       orderBy: ORDER,
-      include: buildInclude(filter),
     });
     const counts = await loadCounts(rows, {
       store: filter.store,
@@ -134,7 +109,6 @@ export class CategoryRepository implements ICategoryRepository {
     const client = tx ?? prisma;
     const row = await client.category.findUnique({
       where: { id },
-      include: buildInclude({}),
     });
     return row ? this.one(row, {}, tx) : null;
   }
@@ -156,38 +130,17 @@ export class CategoryRepository implements ICategoryRepository {
     slug: string,
     store?: StoreSlug,
   ): Promise<CategoryEntity | null> {
-    const visible: Prisma.CategoryWhereInput = {
+    const where: Prisma.CategoryWhereInput = {
+      slug,
       status: PrismaCategoryStatus.Active,
       isVisible: true,
       ...(store ? { stores: { has: toPrismaStore(store) } } : {}),
     };
-    // A subcategory is only reachable while its parent is reachable too.
-    const where: Prisma.CategoryWhereInput = {
-      slug,
-      ...visible,
-      OR: [{ parentId: null }, { parent: visible }],
-    };
 
     const row = await prisma.category.findFirst({
       where,
-      include: buildInclude({ onlyVisible: true }),
     });
     return row ? this.one(row, { store, onlyActive: true }) : null;
-  }
-
-  async findChildByName(
-    parentId: string,
-    name: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<CategoryEntity | null> {
-    const client = tx ?? prisma;
-    const row = await client.category.findFirst({
-      where: {
-        parentId,
-        name: { equals: name.trim(), mode: 'insensitive' },
-      },
-    });
-    return row ? this.one(row, {}, tx) : null;
   }
 
   async countProducts(
@@ -210,7 +163,6 @@ export class CategoryRepository implements ICategoryRepository {
       data: {
         store: prismaStores[0] ?? null,
         stores: prismaStores,
-        parentId: data.parentId ?? null,
         name: data.name,
         slug: data.slug,
         icon: data.icon ?? null,
@@ -224,7 +176,6 @@ export class CategoryRepository implements ICategoryRepository {
         seoTitle: data.seoTitle ?? null,
         seoDescription: data.seoDescription ?? null,
       },
-      include: buildInclude({}),
     });
     return this.one(row, {}, tx);
   }
@@ -260,7 +211,6 @@ export class CategoryRepository implements ICategoryRepository {
     const row = await client.category.update({
       where: { id },
       data: updateData,
-      include: buildInclude({}),
     });
     return this.one(row, {}, tx);
   }
@@ -272,7 +222,6 @@ export class CategoryRepository implements ICategoryRepository {
     const row = await prisma.category.update({
       where: { id },
       data: { status: status as PrismaCategoryStatus },
-      include: buildInclude({}),
     });
     return this.one(row, {});
   }
@@ -280,47 +229,6 @@ export class CategoryRepository implements ICategoryRepository {
   async delete(id: string, tx?: PrismaTransactionClient): Promise<void> {
     const client = tx ?? prisma;
     await client.category.delete({ where: { id } });
-  }
-
-  async setChildrenStores(
-    parentId: string,
-    stores: StoreSlug[],
-    tx?: PrismaTransactionClient,
-  ): Promise<void> {
-    const client = tx ?? prisma;
-    const prismaStores = stores.map(toPrismaStore);
-    await client.category.updateMany({
-      where: { parentId },
-      data: { stores: prismaStores, store: prismaStores[0] ?? null },
-    });
-  }
-
-  async syncLegacySubcategoryNames(
-    parentId: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<void> {
-    const client = tx ?? prisma;
-    const children = await client.category.findMany({
-      where: { parentId },
-      orderBy: ORDER,
-      select: { name: true },
-    });
-    await client.category.update({
-      where: { id: parentId },
-      data: { subcategories: children.map((c) => c.name) },
-    });
-  }
-
-  async syncProductSubcategoryName(
-    subcategoryId: string,
-    name: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<void> {
-    const client = tx ?? prisma;
-    await client.product.updateMany({
-      where: { subcategoryId },
-      data: { subcategory: name },
-    });
   }
 
   async getStoreImpact(

@@ -12,7 +12,6 @@ export const productSortSchema = z.enum([
 export const storefrontProductListQuerySchema = z.object({
   store: storeSlugSchema.optional(),
   category: z.string().trim().min(1).optional(),
-  subcategory: z.string().trim().min(1).optional(),
   search: z.string().trim().min(1).optional(),
   minPrice: z.coerce.number().nonnegative().optional(),
   maxPrice: z.coerce.number().nonnegative().optional(),

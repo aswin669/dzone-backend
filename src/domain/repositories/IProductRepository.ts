@@ -13,8 +13,6 @@ import type {
 export interface AdminProductFilter {
   store?: StoreSlug;
   categoryId?: string;
-  subcategory?: string;
-  subcategoryId?: string;
   stock?: 'in' | 'low' | 'out';
   status?: ProductStatus;
   isFeatured?: boolean;
@@ -30,7 +28,6 @@ export interface AdminProductFilter {
 export interface StorefrontProductFilter {
   store?: StoreSlug;
   category?: string;
-  subcategory?: string;
   search?: string;
   minPrice?: number;
   maxPrice?: number;
@@ -54,8 +51,6 @@ export interface ProductVariantInput {
 export interface CreateProductData {
   stores: StoreSlug[];
   categoryId: string;
-  subcategoryId?: string | null;
-  subcategory?: string | null;
   name: string;
   slug: string;
   sku: string;
@@ -88,8 +83,6 @@ export interface CreateProductData {
 export interface UpdateProductData {
   stores?: StoreSlug[];
   categoryId?: string;
-  subcategoryId?: string | null;
-  subcategory?: string | null;
   name?: string;
   slug?: string;
   sku?: string;

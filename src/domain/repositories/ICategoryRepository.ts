@@ -9,7 +9,7 @@ import type {
 export interface CategoryFilter {
   store?: StoreSlug;
   status?: CategoryStatus;
-  /** Storefront view: hides invisible categories and inactive/invisible children. */
+  /** Storefront view: hides invisible categories. */
   onlyVisible?: boolean;
   search?: string;
   onlyActiveProductsCount?: boolean;
@@ -17,7 +17,6 @@ export interface CategoryFilter {
 
 export interface CreateCategoryData {
   stores: StoreSlug[];
-  parentId?: string | null;
   name: string;
   slug: string;
   icon?: string | null;
@@ -47,9 +46,9 @@ export interface UpdateCategoryData {
 }
 
 export interface ICategoryRepository {
-  /** Top-level categories, each with its `children` (subcategories). */
+  /** All categories matching the filter. */
   findMany(filter: CategoryFilter): Promise<CategoryEntity[]>;
-  /** Any category or subcategory, with `children` loaded. */
+  /** One category by id. */
   findById(
     id: string,
     tx?: PrismaTransactionClient,
@@ -62,12 +61,7 @@ export interface ICategoryRepository {
     slug: string,
     store?: StoreSlug,
   ): Promise<CategoryEntity | null>;
-  findChildByName(
-    parentId: string,
-    name: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<CategoryEntity | null>;
-  /** Products that use this row as their category or as their subcategory. */
+  /** Products filed under this category. */
   countProducts(
     categoryId: string,
     tx?: PrismaTransactionClient,
@@ -83,23 +77,6 @@ export interface ICategoryRepository {
   ): Promise<CategoryEntity>;
   updateStatus(id: string, status: CategoryStatus): Promise<CategoryEntity>;
   delete(id: string, tx?: PrismaTransactionClient): Promise<void>;
-  /** Subcategories always carry their parent's storefronts. */
-  setChildrenStores(
-    parentId: string,
-    stores: StoreSlug[],
-    tx?: PrismaTransactionClient,
-  ): Promise<void>;
-  /** Rewrites the deprecated `subcategories` names array from the children. */
-  syncLegacySubcategoryNames(
-    parentId: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<void>;
-  /** Keeps the denormalized Product.subcategory text in step with a rename. */
-  syncProductSubcategoryName(
-    subcategoryId: string,
-    name: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<void>;
   getStoreImpact(
     categoryId: string,
     store: StoreSlug,

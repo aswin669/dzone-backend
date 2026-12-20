@@ -10,7 +10,6 @@ export async function createCategoryViaApi(
     store: StoreSlug;
     name: string;
     slug: string;
-    subcategories: string[];
     status: 'Active' | 'Inactive';
     sortOrder: number;
   }> = {},
@@ -24,7 +23,6 @@ export async function createCategoryViaApi(
       store,
       name: overrides.name ?? `Helmets ${suffix}`,
       slug: overrides.slug ?? `helmets-${suffix}`,
-      subcategories: overrides.subcategories ?? ['Full Face', 'Modular'],
       status: overrides.status ?? 'Active',
       sortOrder: overrides.sortOrder ?? 1,
     })
@@ -48,7 +46,6 @@ export async function createProductViaApi(
     status: 'Active' | 'Draft' | 'Archived';
     isFeatured: boolean;
     isBestseller: boolean;
-    subcategory: string;
     variants: Array<{
       size?: string;
       color?: string;
@@ -67,7 +64,6 @@ export async function createProductViaApi(
     .send({
       store,
       categoryId,
-      subcategory: overrides.subcategory ?? 'Full Face',
       name: overrides.name ?? `Apex Carbon Helmet ${suffix}`,
       slug: overrides.slug ?? `apex-carbon-helmet-${suffix}`,
       sku: overrides.sku ?? `DM-HLM-${suffix.toUpperCase()}`,

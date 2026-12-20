@@ -22,7 +22,6 @@ export class StorefrontProductService implements IStorefrontProductService {
     return this.productRepo.findStorefrontMany({
       store: input.store,
       category: input.category,
-      subcategory: input.subcategory,
       search: input.search,
       minPrice: input.minPrice,
       maxPrice: input.maxPrice,

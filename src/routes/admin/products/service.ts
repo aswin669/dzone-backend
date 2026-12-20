@@ -73,14 +73,9 @@ function placementsForStores(
   return next.map((store) => {
     const kept = product.placements.find((p) => p.store === store);
     return kept
-      ? { store, categoryId: kept.categoryId, subcategoryId: kept.subcategoryId }
-      : { store, categoryId: product.categoryId, subcategoryId: product.subcategoryId };
+      ? { store, categoryId: kept.categoryId }
+      : { store, categoryId: product.categoryId };
   });
-}
-
-interface Placement {
-  subcategoryId: string | null;
-  subcategory: string | null;
 }
 
 interface StorefrontPlan {
@@ -101,8 +96,6 @@ export class AdminProductService implements IAdminProductService {
     return this.productRepo.findAdminMany({
       store: input.store,
       categoryId: input.categoryId,
-      subcategory: input.subcategory,
-      subcategoryId: input.subcategoryId,
       stock: input.stock,
       status: input.status,
       isFeatured: input.isFeatured,
@@ -131,17 +124,8 @@ export class AdminProductService implements IAdminProductService {
     const stores = resolveStores(input.stores, input.store) ?? [];
     assertPublishable(input.status ?? 'Active', stores);
 
-    const category = await this.loadTopLevelCategory(input.categoryId);
-    const placement = this.resolveSubcategory(category, input) ?? {
-      subcategoryId: null,
-      subcategory: null,
-    };
-    const placements = await this.resolvePlacements(
-      stores,
-      category,
-      placement,
-      input.placements,
-    );
+    const category = await this.loadCategory(input.categoryId);
+    const placements = await this.resolvePlacements(stores, category, input.placements);
 
     const existingSlug = await this.productRepo.findBySlug(input.slug);
     if (existingSlug) {
@@ -167,8 +151,6 @@ export class AdminProductService implements IAdminProductService {
     const {
       store: _legacyStore,
       stores: _stores,
-      subcategory: _subcategory,
-      subcategoryId: _subcategoryId,
       placements: _placements,
       ...rest
     } = input;
@@ -176,7 +158,6 @@ export class AdminProductService implements IAdminProductService {
       const inserted = await this.productRepo.create(
         {
           ...rest,
-          ...placement,
           stores,
           stock: totalStock,
           discount,
@@ -229,42 +210,22 @@ export class AdminProductService implements IAdminProductService {
 
     const categoryChanged =
       input.categoryId !== undefined && input.categoryId !== existing.categoryId;
-    let placement: Placement | undefined;
     let placements: ProductPlacementInput[] | undefined;
-    const mainChanged =
-      categoryChanged ||
-      input.subcategoryId !== undefined ||
-      input.subcategory !== undefined;
     if (
       input.categoryId !== undefined ||
       resolvedStores !== undefined ||
-      input.subcategoryId !== undefined ||
-      input.subcategory !== undefined ||
       input.placements !== undefined
     ) {
-      const category = await this.loadTopLevelCategory(
+      const category = await this.loadCategory(
         input.categoryId ?? existing.categoryId,
       );
-      placement = this.resolveSubcategory(category, input);
-      // Moving to another category without naming a subcategory: keep the
-      // current one only if it also belongs to the new category.
-      if (placement === undefined && categoryChanged) {
-        const stillValid = category.children?.some(
-          (c) => c.id === existing.subcategoryId,
-        );
-        if (!stillValid) placement = { subcategoryId: null, subcategory: null };
-      }
       // Older clients that change the main category without sending
       // placements move the product on every storefront, as before.
       placements = await this.resolvePlacements(
         targetStores,
         category,
-        placement ?? {
-          subcategoryId: existing.subcategoryId,
-          subcategory: existing.subcategory,
-        },
         input.placements,
-        input.placements !== undefined || !mainChanged ? existing.placements : undefined,
+        input.placements !== undefined || !categoryChanged ? existing.placements : undefined,
       );
     }
 
@@ -309,8 +270,6 @@ export class AdminProductService implements IAdminProductService {
         variants: _variants,
         store: _legacyStore,
         stores: _stores,
-        subcategory: _subcategory,
-        subcategoryId: _subcategoryId,
         placements: _placements,
         ...productFields
       } = input;
@@ -318,7 +277,6 @@ export class AdminProductService implements IAdminProductService {
         id,
         {
           ...productFields,
-          ...(placement ?? {}),
           ...(resolvedStores !== undefined ? { stores: resolvedStores } : {}),
           ...(computedStock !== undefined ? { stock: computedStock } : {}),
           ...(computedDiscount !== undefined
@@ -381,7 +339,7 @@ export class AdminProductService implements IAdminProductService {
 
     const plan = this.planStorefrontChange(
       product,
-      await this.loadTopLevelCategory(product.categoryId),
+      await this.loadCategory(product.categoryId),
       change,
     );
     if (typeof plan === 'string') {
@@ -417,7 +375,7 @@ export class AdminProductService implements IAdminProductService {
       }
       let category = categories.get(product.categoryId);
       if (!category) {
-        category = await this.loadTopLevelCategory(product.categoryId);
+        category = await this.loadCategory(product.categoryId);
         categories.set(product.categoryId, category);
       }
       const plan = this.planStorefrontChange(product, category, change);
@@ -510,15 +468,10 @@ export class AdminProductService implements IAdminProductService {
     await this.productRepo.delete(id);
   }
 
-  private async loadTopLevelCategory(id: string): Promise<CategoryEntity> {
+  private async loadCategory(id: string): Promise<CategoryEntity> {
     const category = await this.categoryRepo.findById(id);
     if (!category) {
       throw new NotFoundError('Category not found');
-    }
-    if (category.parentId) {
-      throw new BadRequestError(
-        'Products are filed under a top-level category; pass the subcategory as subcategoryId',
-      );
     }
     return category;
   }
@@ -526,12 +479,11 @@ export class AdminProductService implements IAdminProductService {
   /**
    * The category to use on each ticked storefront: the one sent for it, else
    * the one it already has (`keep`), else the main category. Each must be a
-   * top-level category on that storefront; a subcategory must belong to it.
+   * category on that storefront.
    */
   private async resolvePlacements(
     stores: StoreSlug[],
     main: CategoryEntity,
-    mainSub: Placement,
     sent?: ProductPlacementInput[],
     keep?: ProductPlacementEntity[],
   ): Promise<ProductPlacementInput[]> {
@@ -539,7 +491,7 @@ export class AdminProductService implements IAdminProductService {
     const load = async (id: string) => {
       let c = loaded.get(id);
       if (!c) {
-        c = await this.loadTopLevelCategory(id);
+        c = await this.loadCategory(id);
         loaded.set(id, c);
       }
       return c;
@@ -551,19 +503,16 @@ export class AdminProductService implements IAdminProductService {
       if (given) {
         const category = await load(given.categoryId);
         this.assertCategoryCoversStores(category, [store]);
-        const sub = given.subcategoryId
-          ? this.resolveSubcategory(category, { subcategoryId: given.subcategoryId })
-          : undefined;
-        out.push({ store, categoryId: category.id, subcategoryId: sub?.subcategoryId ?? null });
+        out.push({ store, categoryId: category.id });
         continue;
       }
       const kept = keep?.find((p) => p.store === store);
       if (kept) {
-        out.push({ store, categoryId: kept.categoryId, subcategoryId: kept.subcategoryId });
+        out.push({ store, categoryId: kept.categoryId });
         continue;
       }
       this.assertCategoryCoversStores(main, [store]);
-      out.push({ store, categoryId: main.id, subcategoryId: mainSub.subcategoryId });
+      out.push({ store, categoryId: main.id });
     }
     return out;
   }
@@ -584,47 +533,6 @@ export class AdminProductService implements IAdminProductService {
         { missingStores: missing, categoryStores: category.stores },
       );
     }
-  }
-
-  /**
-   * Returns the subcategory to store, or undefined when the input does not
-   * mention one. `subcategoryId` wins; the legacy `subcategory` name must
-   * match one of the category's subcategories.
-   */
-  private resolveSubcategory(
-    category: CategoryEntity,
-    input: { subcategoryId?: string | null; subcategory?: string | null },
-  ): Placement | undefined {
-    const children = category.children ?? [];
-
-    if (input.subcategoryId !== undefined) {
-      if (input.subcategoryId === null) {
-        return { subcategoryId: null, subcategory: null };
-      }
-      const child = children.find((c) => c.id === input.subcategoryId);
-      if (!child) {
-        throw new BadRequestError(
-          `That subcategory does not belong to "${category.name}"`,
-        );
-      }
-      return { subcategoryId: child.id, subcategory: child.name };
-    }
-
-    if (input.subcategory !== undefined) {
-      if (input.subcategory === null) {
-        return { subcategoryId: null, subcategory: null };
-      }
-      const wanted = input.subcategory.trim().toLowerCase();
-      const child = children.find((c) => c.name.toLowerCase() === wanted);
-      if (!child) {
-        throw new BadRequestError(
-          `"${category.name}" has no subcategory named "${input.subcategory}"`,
-        );
-      }
-      return { subcategoryId: child.id, subcategory: child.name };
-    }
-
-    return undefined;
   }
 
   /** Returns the new storefront list, or a reason the change is not allowed. */

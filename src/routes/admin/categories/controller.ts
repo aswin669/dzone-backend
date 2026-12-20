@@ -8,7 +8,6 @@ import {
   categoryIdParamSchema,
   categoryImpactQuerySchema,
   createCategoryBodySchema,
-  createSubcategoryBodySchema,
   updateCategoryBodySchema,
   updateCategoryStatusBodySchema,
 } from './dto';
@@ -107,37 +106,6 @@ const adminCategoriesController: FastifyPluginAsync = async (fastify) => {
     );
     return reply.status(200).send({ status: 'success', data: updated });
   });
-
-  fastify.post(
-    '/:id/subcategories',
-    {
-      schema: {
-        tags: ['Admin Categories'],
-        security: [{ bearerAuth: [] }],
-        summary:
-          'Create a subcategory under a top-level category (inherits its storefronts)',
-      },
-    },
-    async (request, reply) => {
-      const params = categoryIdParamSchema.safeParse(request.params);
-      if (!params.success) {
-        throw new BadRequestError('Invalid category ID', params.error.flatten());
-      }
-      const body = createSubcategoryBodySchema.safeParse(request.body);
-      if (!body.success) {
-        throw new BadRequestError(
-          'Invalid subcategory payload',
-          body.error.flatten(),
-        );
-      }
-
-      const created = await fastify.di.adminCategoryService.createSubcategory(
-        params.data.id,
-        body.data,
-      );
-      return reply.status(201).send({ status: 'success', data: created });
-    },
-  );
 
   fastify.get(
     '/:id/impact',

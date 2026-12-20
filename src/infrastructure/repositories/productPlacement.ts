@@ -6,10 +6,9 @@ import { toPrismaStore } from '../../utils/store';
 /**
  * Where-clauses for "which category is this product in on storefront S".
  *
- * Each product has a placement (category + subcategory) per storefront. A
- * storefront without a placement row falls back to the product's main
- * categoryId / subcategoryId, which keeps rows written by older code (and
- * the seed) working.
+ * Each product has a placement (a category) per storefront. A storefront
+ * without a placement row falls back to the product's main categoryId,
+ * which keeps rows written by older code (and the seed) working.
  */
 
 const visibleCategory = (store?: StoreType): Prisma.CategoryWhereInput => ({
@@ -42,51 +41,19 @@ export function visibleAnywhere(): Prisma.ProductWhereInput {
   };
 }
 
-/**
- * Products filed under `match` (a top-level category or a subcategory),
- * on `slug` when given, otherwise on any storefront.
- */
+/** Products filed under `match`, on `slug` when given, otherwise on any storefront. */
 export function inCategory(
   match: Prisma.CategoryWhereInput,
   slug?: StoreSlug,
-  opts: { visibleSubcategory?: boolean } = {},
 ): Prisma.ProductWhereInput {
-  const sub: Prisma.CategoryWhereInput = opts.visibleSubcategory
-    ? { AND: [match, { status: 'Active', isVisible: true }] }
-    : match;
   if (!slug) {
-    return {
-      OR: [
-        { category: match },
-        { subcategoryRef: sub },
-        { placements: { some: { OR: [{ category: match }, { subcategory: sub }] } } },
-      ],
-    };
+    return { OR: [{ category: match }, { placements: { some: { category: match } } }] };
   }
   const store = toPrismaStore(slug);
   return {
     OR: [
-      { placements: { some: { store, OR: [{ category: match }, { subcategory: sub }] } } },
-      {
-        placements: { none: { store } },
-        OR: [{ category: match }, { subcategoryRef: sub }],
-      },
-    ],
-  };
-}
-
-/** Products whose subcategory on `slug` (or anywhere) has this name. */
-export function inSubcategoryNamed(name: string, slug?: StoreSlug): Prisma.ProductWhereInput {
-  const byName: Prisma.CategoryWhereInput = { name: { equals: name, mode: 'insensitive' } };
-  const legacy: Prisma.ProductWhereInput = { subcategory: { equals: name, mode: 'insensitive' } };
-  if (!slug) {
-    return { OR: [legacy, { placements: { some: { subcategory: byName } } }] };
-  }
-  const store = toPrismaStore(slug);
-  return {
-    OR: [
-      { placements: { some: { store, subcategory: byName } } },
-      { AND: [{ placements: { none: { store } } }, legacy] },
+      { placements: { some: { store, category: match } } },
+      { placements: { none: { store } }, category: match },
     ],
   };
 }
@@ -96,16 +63,14 @@ export const placementInclude = {
     select: {
       store: true,
       categoryId: true,
-      subcategoryId: true,
       category: { select: { id: true, name: true, slug: true } },
-      subcategory: { select: { id: true, name: true, slug: true } },
     },
   },
 } satisfies Prisma.ProductInclude;
 
 /**
- * Product counts per category id: products filed under it (or under it as
- * subcategory), on `store` when given. Uses the same fallback as above.
+ * Product counts per category id: products filed under it, on `store` when
+ * given. Uses the same fallback as above.
  */
 export async function countProductsByCategory(
   client: Prisma.TransactionClient | { $queryRaw: Prisma.TransactionClient['$queryRaw'] },
@@ -128,22 +93,14 @@ export async function countProductsByCategory(
   const placementStore = storeCast ? Prisma.sql`AND pp."store" = ${storeCast}` : Prisma.empty;
 
   const rows = await client.$queryRaw<Array<{ cid: string; n: number }>>`
-    WITH prod AS (SELECT p."id", p."categoryId", p."subcategoryId" FROM "products" p WHERE ${productFilter}),
+    WITH prod AS (SELECT p."id", p."categoryId" FROM "products" p WHERE ${productFilter}),
     filed AS (
       SELECT pp."categoryId" AS cid, pp."productId" AS pid
         FROM "product_placements" pp JOIN prod ON prod."id" = pp."productId"
         WHERE TRUE ${placementStore}
       UNION ALL
-      SELECT pp."subcategoryId", pp."productId"
-        FROM "product_placements" pp JOIN prod ON prod."id" = pp."productId"
-        WHERE pp."subcategoryId" IS NOT NULL ${placementStore}
-      UNION ALL
       SELECT prod."categoryId", prod."id" FROM prod
         WHERE NOT EXISTS (SELECT 1 FROM "product_placements" pp WHERE pp."productId" = prod."id" ${placementStore})
-      UNION ALL
-      SELECT prod."subcategoryId", prod."id" FROM prod
-        WHERE prod."subcategoryId" IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM "product_placements" pp WHERE pp."productId" = prod."id" ${placementStore})
     )
     SELECT cid, COUNT(DISTINCT pid)::int AS n FROM filed
     WHERE cid IN (${Prisma.join(categoryIds)})

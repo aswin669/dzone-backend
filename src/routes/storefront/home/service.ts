@@ -65,7 +65,7 @@ export class StorefrontHomeService implements IStorefrontHomeService {
       ]);
 
     const categories: HomeCategory[] = allCategories
-      .filter((c) => c.parentId === null && (c.productCount ?? 0) > 0)
+      .filter((c) => (c.productCount ?? 0) > 0)
       .map((c) => ({
         id: c.id,
         name: c.name,

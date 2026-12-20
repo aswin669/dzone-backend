@@ -34,7 +34,6 @@ import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 import {
   inCategory,
-  inSubcategoryNamed,
   placementInclude,
   visibleAnywhere,
   visibleOnStore,
@@ -48,9 +47,7 @@ type ProductWithRelations = Product & {
   placements?: Array<{
     store: Product['store'] & {};
     categoryId: string;
-    subcategoryId: string | null;
     category?: CategoryRef;
-    subcategory?: CategoryRef | null;
   }>;
 };
 
@@ -71,16 +68,12 @@ function mapPlacements(row: ProductWithRelations, stores: StoreSlug[]): ProductP
         store,
         categoryId: p.categoryId,
         ...(p.category ? { category: p.category } : {}),
-        subcategoryId: p.subcategoryId,
-        subcategory: p.subcategory?.name ?? null,
       };
     }
     return {
       store,
       categoryId: row.categoryId,
       ...(row.category ? { category: row.category } : {}),
-      subcategoryId: row.subcategoryId,
-      subcategory: row.subcategory,
     };
   });
 }
@@ -111,8 +104,6 @@ function mapProduct(row: ProductWithRelations, forStore?: StoreSlug): ProductEnt
     stores,
     categoryId: here?.categoryId ?? row.categoryId,
     ...(here?.category ? { category: here.category } : row.category ? { category: row.category } : {}),
-    subcategoryId: here ? here.subcategoryId : row.subcategoryId,
-    subcategory: here ? here.subcategory : row.subcategory,
     placements,
     name: row.name,
     slug: row.slug,
@@ -156,13 +147,11 @@ export class ProductRepository implements IProductRepository {
     if (filter.store) where.stores = { has: toPrismaStore(filter.store) };
     const and: Prisma.ProductWhereInput[] = [];
     if (filter.categoryId) and.push(inCategory({ id: filter.categoryId }, filter.store));
-    if (filter.subcategoryId) and.push(inCategory({ id: filter.subcategoryId }, filter.store));
     if (filter.stock === 'out') where.stock = 0;
     if (filter.stock === 'in') where.stock = { gt: 0 };
     if (filter.stock === 'low') {
       where.stock = { gt: 0, lte: filter.lowStockThreshold ?? 5 };
     }
-    if (filter.subcategory) and.push(inSubcategoryNamed(filter.subcategory, filter.store));
     if (and.length) where.AND = and;
     if (filter.status) where.status = filter.status as PrismaProductStatus;
     if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
@@ -219,20 +208,14 @@ export class ProductRepository implements IProductRepository {
   async findStorefrontMany(
     filter: StorefrontProductFilter,
   ): Promise<PaginatedResult<ProductEntity>> {
-    // Visibility, category and subcategory use the storefront's own
+    // Visibility and category use the storefront's own
     // placement (see productPlacement.ts).
     const and: Prisma.ProductWhereInput[] = [
       filter.store ? visibleOnStore(filter.store) : visibleAnywhere(),
     ];
     if (filter.category) {
-      // `category` may name a top-level category or one of its subcategories.
-      and.push(
-        inCategory({ OR: [{ id: filter.category }, { slug: filter.category }] }, filter.store, {
-          visibleSubcategory: true,
-        }),
-      );
+      and.push(inCategory({ OR: [{ id: filter.category }, { slug: filter.category }] }, filter.store));
     }
-    if (filter.subcategory) and.push(inSubcategoryNamed(filter.subcategory, filter.store));
     const where: Prisma.ProductWhereInput = { AND: and };
 
     if (filter.isFeatured !== undefined) where.isFeatured = filter.isFeatured;
@@ -411,8 +394,6 @@ export class ProductRepository implements IProductRepository {
         store: prismaStores[0] ?? null,
         stores: prismaStores,
         categoryId: data.categoryId,
-        subcategoryId: data.subcategoryId ?? null,
-        subcategory: data.subcategory ?? null,
         name: data.name,
         slug: data.slug,
         sku: data.sku,
@@ -478,12 +459,6 @@ export class ProductRepository implements IProductRepository {
     }
     if (data.categoryId !== undefined) {
       updateData.category = { connect: { id: data.categoryId } };
-    }
-    if (data.subcategory !== undefined) updateData.subcategory = data.subcategory;
-    if (data.subcategoryId !== undefined) {
-      updateData.subcategoryRef = data.subcategoryId
-        ? { connect: { id: data.subcategoryId } }
-        : { disconnect: true };
     }
     if (data.name !== undefined) updateData.name = data.name;
     if (data.slug !== undefined) updateData.slug = data.slug;
@@ -589,7 +564,6 @@ export class ProductRepository implements IProductRepository {
         productId,
         store: toPrismaStore(p.store),
         categoryId: p.categoryId,
-        subcategoryId: p.subcategoryId ?? null,
       })),
     });
   }

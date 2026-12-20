@@ -30,8 +30,6 @@ export const productDimensionsSchema = z
 export const adminProductListQuerySchema = z.object({
   store: storeSlugSchema.optional(),
   categoryId: z.string().cuid().optional(),
-  subcategory: z.string().trim().min(1).optional(),
-  subcategoryId: z.string().cuid().optional(),
   status: productStatusSchema.optional(),
   /** in: stock > 0, low: 0 < stock <= lowStockThreshold, out: stock = 0 */
   stock: z.enum(['in', 'low', 'out']).optional(),
@@ -63,19 +61,15 @@ const baseProductFields = {
   // the service and by a database CHECK constraint).
   stores: z.array(storeSlugSchema).optional(),
   categoryId: z.string().cuid(),
-  subcategoryId: z.string().cuid().nullable().optional(),
-  /** Legacy: subcategory by name. Prefer subcategoryId. */
-  subcategory: z.string().trim().min(1).nullable().optional(),
   /**
    * Category per storefront (one entry per ticked storefront). A ticked
-   * storefront left out uses categoryId / subcategoryId.
+   * storefront left out uses categoryId.
    */
   placements: z
     .array(
       z.object({
         store: storeSlugSchema,
         categoryId: z.string().cuid(),
-        subcategoryId: z.string().cuid().nullable().optional(),
       }),
     )
     .max(3)

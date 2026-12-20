@@ -25,17 +25,11 @@ export interface CategoryEntity {
   image: string | null;
   bannerImage: string | null;
   description: string | null;
-  /** Names of the child categories (kept for older clients; see `children`). */
-  subcategories: string[];
   status: CategoryStatus;
   isVisible: boolean;
   sortOrder: number;
   seoTitle: string | null;
   seoDescription: string | null;
-  /** Set on subcategories; null on top-level categories. */
-  parentId: string | null;
-  /** Subcategories, when loaded. Never nested deeper than one level. */
-  children?: CategoryEntity[];
   productCount?: number;
   createdAt: Date;
   updatedAt: Date;
@@ -67,15 +61,12 @@ export interface ProductPlacementEntity {
   store: StoreSlug;
   categoryId: string;
   category?: { id: string; name: string; slug: string };
-  subcategoryId: string | null;
-  subcategory: string | null;
 }
 
-/** Category (and optional subcategory) to use on one storefront. */
+/** Category to use on one storefront. */
 export interface ProductPlacementInput {
   store: StoreSlug;
   categoryId: string;
-  subcategoryId?: string | null;
 }
 
 export interface ProductEntity {
@@ -83,8 +74,8 @@ export interface ProductEntity {
   store: StoreSlug | null;
   stores: StoreSlug[];
   /**
-   * Main category. On storefront responses for one store, categoryId,
-   * category, subcategoryId and subcategory are that store's placement.
+   * Main category. On storefront responses for one store, categoryId
+   * and category are that store's placement.
    */
   categoryId: string;
   category?: {
@@ -92,8 +83,6 @@ export interface ProductEntity {
     name: string;
     slug: string;
   };
-  subcategoryId: string | null;
-  subcategory: string | null;
   /** One entry per storefront the product is on. */
   placements: ProductPlacementEntity[];
   name: string;

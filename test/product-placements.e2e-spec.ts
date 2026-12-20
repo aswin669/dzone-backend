@@ -21,7 +21,7 @@ describe('Per-store product placements (E2E)', () => {
 
   const auth = () => ({ Authorization: `Bearer ${token}` });
 
-  async function category(stores: string[], name: string, subs: string[] = []) {
+  async function category(stores: string[], name: string) {
     seq += 1;
     const res = await request(app.server)
       .post('/api/admin/categories')
@@ -31,13 +31,11 @@ describe('Per-store product placements (E2E)', () => {
         name,
         slug: `${name.toLowerCase().replace(/\s+/g, '-')}-${seq}`,
         status: 'Active',
-        subcategories: subs,
       })
       .expect(201);
     return res.body.data as {
       id: string;
       slug: string;
-      children: Array<{ id: string; name: string }>;
     };
   }
 

@@ -14,8 +14,6 @@ import type {
 export interface AdminProductListInput {
   store?: StoreSlug;
   categoryId?: string;
-  subcategory?: string;
-  subcategoryId?: string;
   stock?: 'in' | 'low' | 'out';
   status?: ProductStatus;
   isFeatured?: boolean;
@@ -35,8 +33,6 @@ export interface CreateProductInput {
   categoryId: string;
   /** A category per storefront. */
   placements?: ProductPlacementInput[];
-  subcategoryId?: string | null;
-  subcategory?: string | null;
   name: string;
   slug: string;
   sku: string;
@@ -72,8 +68,6 @@ export interface UpdateProductInput {
   categoryId?: string;
   /** Replaces all per-storefront categories when sent. */
   placements?: ProductPlacementInput[];
-  subcategoryId?: string | null;
-  subcategory?: string | null;
   name?: string;
   slug?: string;
   sku?: string;
