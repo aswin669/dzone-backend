@@ -428,6 +428,66 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     await quote('12', 'ONLINE').expect(400);
   });
 
+  it('lets the admin switch between a manual delivery price and the courier price', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const p = await product(300, 20, 1200);
+    const svc = jest.spyOn(provider(), 'serviceability');
+    svc.mockResolvedValue([
+      { courierId: 10, name: 'Delhivery Surface', rate: 72.4, codAvailable: true, etaDays: 4, etd: null, rating: 4.2, recommended: true },
+    ]);
+    const save = (body: object) =>
+      request(app.server).put('/api/admin/settings/dream-moto').set(auth).send({ freeShippingThreshold: 0, ...body }).expect(200);
+    const fee = async (pin = freshPin()) =>
+      (
+        await request(app.server)
+          .post('/api/shipping/quote')
+          .send({ pincode: pin, paymentMethod: 'ONLINE', originStore: 'dream-moto', items: [{ productId: p.id, qty: 1 }] })
+          .expect(200)
+      ).body.data.stores[0];
+    const publicSettings = async () =>
+      (await request(app.server).get('/api/settings?store=dream-moto').expect(200)).body.data;
+
+    // Courier price, although a manual price is saved.
+    const saved = await save({ standardShippingFee: 60, shippingConfig: { priceMode: 'courier' } });
+    expect(saved.body.data).toMatchObject({ standardShippingFee: 60, shippingConfig: { priceMode: 'courier' } });
+    expect(await fee()).toMatchObject({ shippingFee: 73, courierPriced: true });
+    expect((await publicSettings()).standardShippingFee).toBe(0);
+    expect((await publicSettings()).shippingConfig).toBeUndefined();
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, freshPin()));
+    expect(orders[0].total).toBe(373);
+
+    // The courier API is down: the saved manual price is charged.
+    svc.mockRejectedValueOnce(new Error('down'));
+    expect(await fee()).toMatchObject({ shippingFee: 60, courierPriced: false });
+
+    // Manual price; 0 means free delivery.
+    await save({ shippingConfig: { priceMode: 'manual' } });
+    expect(await fee()).toMatchObject({ shippingFee: 60, courierPriced: false });
+    expect((await publicSettings()).standardShippingFee).toBe(60);
+    await save({ standardShippingFee: 0, shippingConfig: { priceMode: 'manual' } });
+    expect(await fee()).toMatchObject({ shippingFee: 0, courierPriced: false });
+
+    // The admin can see the courier price in either mode.
+    const pin = freshPin();
+    const url = `/api/admin/settings/dream-moto/courier-price?pincode=${pin}&weightGrams=1500`;
+    const preview = await request(app.server).get(url).set(auth).expect(200);
+    expect(preview.body.data).toEqual({
+      enabled: true,
+      weightGrams: 1500,
+      price: { rate: 73, courierName: 'Delhivery Surface', etaDays: 4 },
+    });
+    expect(svc).toHaveBeenLastCalledWith({ deliveryPincode: pin, weightKg: 1.5, cod: false });
+    await request(app.server).get('/api/admin/settings/dream-moto/courier-price?pincode=12').set(auth).expect(400);
+    await request(app.server).get(url).expect(401);
+
+    await request(app.server)
+      .put('/api/admin/settings/dream-moto')
+      .set(auth)
+      .send({ shippingConfig: { priceMode: 'other' } })
+      .expect(400);
+    await save({ freeShippingThreshold: 999, standardShippingFee: 99, shippingConfig: null });
+  });
+
   // ---------------------------------------------------------------------------
   // Booking and tracking
   // ---------------------------------------------------------------------------

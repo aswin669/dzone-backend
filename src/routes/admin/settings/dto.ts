@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DELIVERY_PRICE_MODES } from '../../../utils/deliveryPricing';
 import { normalizedStoreSchema } from '../../storefront/orders/dto';
 
 export const settingsStoreQuerySchema = z.object({
@@ -8,6 +9,12 @@ export const settingsStoreQuerySchema = z.object({
 
 export const settingsStoreParamSchema = z.object({
   store: normalizedStoreSchema,
+});
+
+export const courierPriceQuerySchema = z.object({
+  pincode: z.string().trim().regex(/^[1-9]\d{5}$/, 'Enter a valid 6-digit pincode'),
+  paymentMethod: z.enum(['COD', 'ONLINE']).default('ONLINE'),
+  weightGrams: z.coerce.number().int().positive().max(100_000).optional(),
 });
 
 export const upsertStoreSettingsBodySchema = z.object({
@@ -29,6 +36,7 @@ export const upsertStoreSettingsBodySchema = z.object({
   affiliateConfig: z.record(z.string(), z.unknown()).nullable().optional(),
   shippingConfig: z
     .object({
+      priceMode: z.enum(DELIVERY_PRICE_MODES).optional(),
       defaultPackage: z
         .object({
           weightGrams: z.number().int().positive().max(100_000),

@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import {
+  courierPriceQuerySchema,
   settingsStoreParamSchema,
   settingsStoreQuerySchema,
   upsertStoreSettingsBodySchema,
@@ -31,6 +32,32 @@ const adminSettingsController: FastifyPluginAsync = async (fastify) => {
         query.data.store,
       );
       return reply.status(200).send({ status: 'success', data: settings });
+    },
+  );
+
+  fastify.get(
+    '/:store/courier-price',
+    {
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['Admin Settings'],
+        security: [{ bearerAuth: [] }],
+        summary: "Shiprocket's current price to a pincode, whichever delivery pricing the store uses",
+      },
+    },
+    async (request) => {
+      const params = settingsStoreParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid store parameter', params.error.flatten());
+      }
+      const query = courierPriceQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        throw new BadRequestError(query.error.issues[0]?.message ?? 'Invalid query parameters');
+      }
+      return {
+        status: 'success',
+        data: await fastify.di.shippingService.previewPrice(params.data.store, query.data),
+      };
     },
   );
 

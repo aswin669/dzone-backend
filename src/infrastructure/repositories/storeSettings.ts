@@ -9,6 +9,7 @@ import type {
   PublicStoreSettings,
   StoreSettingsEntity,
 } from '../../domain/types/settings';
+import { deliveryPriceMode } from '../../utils/deliveryPricing';
 import { fromPrismaStore, toPrismaStore } from '../../utils/store';
 import { prisma } from '../prisma';
 
@@ -60,6 +61,7 @@ export class StoreSettingsRepository implements IStoreSettingsRepository {
         taxPercentage: true,
         address: true,
         socialLinks: true,
+        shippingConfig: true,
       },
     });
     if (!row) return null;
@@ -73,7 +75,8 @@ export class StoreSettingsRepository implements IStoreSettingsRepository {
       currency: row.currency,
       currencySymbol: row.currencySymbol,
       freeShippingThreshold: row.freeShippingThreshold,
-      standardShippingFee: row.standardShippingFee,
+      // 0 tells the storefronts to ask for the courier's price at checkout.
+      standardShippingFee: deliveryPriceMode(row) === 'courier' ? 0 : row.standardShippingFee,
       expressShippingFee: row.expressShippingFee,
       taxPercentage: row.taxPercentage,
       address: row.address,

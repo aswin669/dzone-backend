@@ -19,7 +19,7 @@ export interface StoreSettingsEntity {
   notifications: Record<string, unknown> | null;
   socialLinks: Record<string, unknown> | null;
   affiliateConfig: Record<string, unknown> | null;
-  /** { defaultPackage: { weightGrams, lengthCm, widthCm, heightCm } } */
+  /** { priceMode: 'manual' | 'courier', defaultPackage: { weightGrams, lengthCm, widthCm, heightCm } } */
   shippingConfig: Record<string, unknown> | null;
   updatedAt: Date;
 }

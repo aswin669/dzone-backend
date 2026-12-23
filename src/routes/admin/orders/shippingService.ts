@@ -280,7 +280,32 @@ export class ShippingService {
     if (!india || !/^[1-9]\d{5}$/.test(pin) || !this.isEnabled() || !items.length) return null;
 
     const { grams } = await this.weigh(store, items);
-    const cod = paymentMethod === 'COD';
+    return this.rateFor(pin, grams, paymentMethod === 'COD');
+  }
+
+  /** The courier's price for a sample parcel (the store's default package unless a weight is given), for the admin. */
+  async previewPrice(
+    store: StoreSlug,
+    input: { pincode: string; paymentMethod: PaymentMethod; weightGrams?: number },
+  ): Promise<{
+    enabled: boolean;
+    weightGrams: number;
+    price: { rate: number; courierName: string | null; etaDays: number | null } | null;
+  }> {
+    const weightGrams = input.weightGrams ?? (await this.weigh(store, [])).def.weightGrams;
+    const enabled = this.isEnabled();
+    return {
+      enabled,
+      weightGrams,
+      price: enabled ? await this.rateFor(input.pincode, weightGrams, input.paymentMethod === 'COD') : null,
+    };
+  }
+
+  private async rateFor(
+    pin: string,
+    grams: number,
+    cod: boolean,
+  ): Promise<{ rate: number; courierName: string | null; etaDays: number | null } | null> {
     const key = `${pin}|${Math.max(1, Math.round(grams))}|${cod ? 1 : 0}`;
     const cached = this.rateCache.get(key);
     if (cached && Date.now() - cached.at < RATE_TTL_MS) return cached.value;
