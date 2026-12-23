@@ -94,7 +94,7 @@ const baseProductFields = {
   image: z.string().trim().url(),
   gallery: z
     .array(z.string().trim().url())
-    .max(3, 'Maximum 4 product images allowed (1 primary + 3 gallery)')
+    .max(5, 'Maximum 6 product images allowed (1 primary + 5 gallery)')
     .optional(),
   description: z.string().trim().max(10000).nullable().optional(),
   specs: z.record(z.string(), z.string()).nullable().optional(),
