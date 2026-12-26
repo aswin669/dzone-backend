@@ -12,7 +12,16 @@ export interface IWishlistService {
   toggleWishlist(
     userId: string,
     productId: string,
+    store?: StoreSlug,
   ): Promise<WishlistToggleResult>;
-  removeWishlistItem(userId: string, productId: string): Promise<void>;
-  syncWishlist(userId: string, productIds: string[]): Promise<string[]>;
+  removeWishlistItem(
+    userId: string,
+    productId: string,
+    store?: StoreSlug,
+  ): Promise<void>;
+  syncWishlist(
+    userId: string,
+    productIds: string[],
+    store?: StoreSlug,
+  ): Promise<string[]>;
 }

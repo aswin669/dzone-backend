@@ -341,7 +341,8 @@ export class OrderService implements IOrderService {
           tx,
         );
         if (cartId) {
-          await this.cartRepo.clearCart(cartId, tx);
+          // Other storefronts' carts are left alone.
+          await this.cartRepo.clearCart(cartId, input.originStore, tx);
         }
       }
 

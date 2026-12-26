@@ -17,12 +17,18 @@ export interface ICartService {
     identity: CartIdentity,
     itemId: string,
     qty: number,
+    store?: StoreSlug,
   ): Promise<CartEntity>;
-  removeItem(identity: CartIdentity, itemId: string): Promise<CartEntity>;
-  clearCart(identity: CartIdentity): Promise<CartEntity>;
+  removeItem(
+    identity: CartIdentity,
+    itemId: string,
+    store?: StoreSlug,
+  ): Promise<CartEntity>;
+  clearCart(identity: CartIdentity, store?: StoreSlug): Promise<CartEntity>;
   mergeCart(
     userId: string,
     guestId: string | null,
     items?: AddCartItemInput[],
+    store?: StoreSlug,
   ): Promise<CartEntity>;
 }

@@ -636,9 +636,11 @@ model WishlistItem {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   productId String
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Storefront whose wishlist this is; each storefront has its own.
+  store     StoreType
   createdAt DateTime @default(now())
 
-  @@unique([userId, productId])
+  @@unique([userId, productId, store])
   @@index([userId])
   @@map("wishlist_items")
 }

@@ -12,8 +12,10 @@ export const wishlistProductParamSchema = z.object({
 
 export const toggleWishlistBodySchema = z.object({
   productId: z.string().cuid(),
+  store: normalizedStoreSchema.optional(),
 });
 
 export const syncWishlistBodySchema = z.object({
   productIds: z.array(z.string().cuid()).default([]),
+  store: normalizedStoreSchema.optional(),
 });

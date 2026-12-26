@@ -55,6 +55,7 @@ const storefrontWishlistController: FastifyPluginAsync = async (fastify) => {
       const result = await fastify.di.wishlistService.toggleWishlist(
         user.sub,
         body.data.productId,
+        body.data.store,
       );
       return reply
         .status(result.wishlisted ? 201 : 200)
@@ -81,6 +82,7 @@ const storefrontWishlistController: FastifyPluginAsync = async (fastify) => {
       const productIds = await fastify.di.wishlistService.syncWishlist(
         user.sub,
         body.data.productIds,
+        body.data.store,
       );
       return reply
         .status(200)
@@ -102,11 +104,16 @@ const storefrontWishlistController: FastifyPluginAsync = async (fastify) => {
       if (!params.success) {
         throw new BadRequestError('Invalid productId', params.error.flatten());
       }
+      const query = wishlistQuerySchema.safeParse(request.query);
+      if (!query.success) {
+        throw new BadRequestError('Invalid query parameters', query.error.flatten());
+      }
 
       const user = request.user as JwtPayload;
       await fastify.di.wishlistService.removeWishlistItem(
         user.sub,
         params.data.productId,
+        query.data.store,
       );
       return reply.status(200).send({
         status: 'success',

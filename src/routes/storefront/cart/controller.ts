@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 
 import type { CartIdentity } from '../../../domain/types/cart';
+import type { StoreSlug } from '../../../domain/types/catalog';
 import {
   type JwtPayload,
   optionalAuth,
@@ -27,6 +28,15 @@ function resolveCartIdentity(request: FastifyRequest): CartIdentity {
     userId: user?.sub ?? null,
     guestId,
   };
+}
+
+/** ?store=: act on, and answer with, only that storefront's cart. */
+function storeFromQuery(request: FastifyRequest): StoreSlug | undefined {
+  const query = cartQuerySchema.safeParse(request.query);
+  if (!query.success) {
+    throw new BadRequestError('Invalid query parameters', query.error.flatten());
+  }
+  return query.data.store;
 }
 
 const storefrontCartController: FastifyPluginAsync = async (fastify) => {
@@ -104,6 +114,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
         resolveCartIdentity(request),
         params.data.itemId,
         body.data.qty,
+        storeFromQuery(request),
       );
       return reply.status(200).send({ status: 'success', data: cart });
     },
@@ -127,6 +138,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
       const cart = await fastify.di.cartService.removeItem(
         resolveCartIdentity(request),
         params.data.itemId,
+        storeFromQuery(request),
       );
       return reply.status(200).send({ status: 'success', data: cart });
     },
@@ -144,6 +156,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const cart = await fastify.di.cartService.clearCart(
         resolveCartIdentity(request),
+        storeFromQuery(request),
       );
       return reply.status(200).send({ status: 'success', data: cart });
     },
@@ -176,6 +189,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
         user.sub,
         guestId,
         body.data.items ?? [],
+        storeFromQuery(request),
       );
       return reply.status(200).send({ status: 'success', data: cart });
     },

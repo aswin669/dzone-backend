@@ -11,6 +11,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 
 import { registerDi } from './infrastructure/di';
 import { prisma } from './infrastructure/prisma';
+import { registerPublicCache } from './middleware/publicCache';
 import adminAnalyticsRoutes from './routes/admin/analytics';
 import adminCategoryRoutes from './routes/admin/categories';
 import adminContactsRoutes from './routes/admin/contacts';
@@ -62,7 +63,18 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   await fastify.register(cors, {
     origin: process.env.CORS_ORIGIN ?? '*',
+    // Browsers repeat the preflight before every cart or account call without this.
+    maxAge: 7200,
   });
+
+  // Tests change data directly in the database, so there it is off by default.
+  registerPublicCache(
+    fastify,
+    Number(
+      process.env.PUBLIC_CACHE_SECONDS ||
+        (process.env.NODE_ENV === 'test' ? 0 : 60),
+    ),
+  );
 
   await fastify.register(swagger, {
     openapi: {

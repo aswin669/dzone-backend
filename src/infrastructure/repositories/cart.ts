@@ -163,9 +163,14 @@ export class CartRepository implements ICartRepository {
     }
 
     const mapped = cart.items.map(mapCartItem);
-    // A product shared by several storefronts belongs in each of their carts.
+    // Each storefront has its own cart: the items added there. Older items
+    // with no recorded storefront show wherever the product is sold.
     const filtered = store
-      ? mapped.filter((i) => i.product.stores.includes(store))
+      ? mapped.filter(
+          (i) =>
+            i.product.stores.includes(store) &&
+            (i.originStore === null || i.originStore === store),
+        )
       : mapped;
 
     const storeSubtotals = { 'd-zone': 0, 'dream-moto': 0, 'dream-decore': 0 };
@@ -215,6 +220,7 @@ export class CartRepository implements ICartRepository {
         size: true,
         color: true,
         qty: true,
+        originStore: true,
       },
     });
   }
@@ -224,11 +230,22 @@ export class CartRepository implements ICartRepository {
     productId: string,
     size: string | null,
     color: string | null,
+    store?: StoreSlug,
     tx?: PrismaTransactionClient,
   ): Promise<StoredCartItem | null> {
     const client = tx ?? prisma;
     return client.cartItem.findFirst({
-      where: { cartId, productId, size, color },
+      where: {
+        cartId,
+        productId,
+        size,
+        color,
+        ...(store
+          ? { OR: [{ originStore: toPrismaStore(store) }, { originStore: null }] }
+          : {}),
+      },
+      // The storefront's own line before one with no storefront.
+      orderBy: { originStore: { sort: 'asc', nulls: 'last' } },
       select: {
         id: true,
         cartId: true,
@@ -236,6 +253,7 @@ export class CartRepository implements ICartRepository {
         size: true,
         color: true,
         qty: true,
+        originStore: true,
       },
     });
   }
@@ -265,6 +283,7 @@ export class CartRepository implements ICartRepository {
         size: true,
         color: true,
         qty: true,
+        originStore: true,
       },
     });
   }
@@ -273,11 +292,15 @@ export class CartRepository implements ICartRepository {
     itemId: string,
     qty: number,
     tx?: PrismaTransactionClient,
+    originStore?: StoreSlug,
   ): Promise<StoredCartItem> {
     const client = tx ?? prisma;
     return client.cartItem.update({
       where: { id: itemId },
-      data: { qty },
+      data: {
+        qty,
+        ...(originStore ? { originStore: toPrismaStore(originStore) } : {}),
+      },
       select: {
         id: true,
         cartId: true,
@@ -285,6 +308,7 @@ export class CartRepository implements ICartRepository {
         size: true,
         color: true,
         qty: true,
+        originStore: true,
       },
     });
   }
@@ -294,9 +318,26 @@ export class CartRepository implements ICartRepository {
     await client.cartItem.delete({ where: { id: itemId } });
   }
 
-  async clearCart(cartId: string, tx?: PrismaTransactionClient): Promise<void> {
+  async clearCart(
+    cartId: string,
+    store?: StoreSlug,
+    tx?: PrismaTransactionClient,
+  ): Promise<void> {
     const client = tx ?? prisma;
-    await client.cartItem.deleteMany({ where: { cartId } });
+    const slug = store ? toPrismaStore(store) : null;
+    await client.cartItem.deleteMany({
+      where: {
+        cartId,
+        ...(slug
+          ? {
+              OR: [
+                { originStore: slug },
+                { originStore: null, product: { stores: { has: slug } } },
+              ],
+            }
+          : {}),
+      },
+    });
   }
 
   async deleteCart(cartId: string, tx?: PrismaTransactionClient): Promise<void> {
@@ -318,6 +359,7 @@ export class CartRepository implements ICartRepository {
         size: true,
         color: true,
         qty: true,
+        originStore: true,
       },
     });
   }

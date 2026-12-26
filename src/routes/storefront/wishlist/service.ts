@@ -6,7 +6,7 @@ import type {
   WishlistProductItem,
   WishlistToggleResult,
 } from '../../../domain/types/wishlist';
-import { NotFoundError } from '../../../utils/errors';
+import { BadRequestError, NotFoundError } from '../../../utils/errors';
 import { runTransaction } from '../../../utils/transaction';
 
 export class WishlistService implements IWishlistService {
@@ -25,6 +25,7 @@ export class WishlistService implements IWishlistService {
   async toggleWishlist(
     userId: string,
     productId: string,
+    store?: StoreSlug,
   ): Promise<WishlistToggleResult> {
     const product = await this.productRepo.findById(productId);
     if (!product) {
@@ -32,27 +33,44 @@ export class WishlistService implements IWishlistService {
     }
 
     return runTransaction(async (tx) => {
-      const existingId = await this.wishlistRepo.findItemId(
+      const removed = await this.wishlistRepo.remove(
         userId,
         productId,
+        store,
         tx,
       );
-      if (existingId) {
-        await this.wishlistRepo.deleteById(existingId, tx);
-        return { wishlisted: false, productId };
-      }
+      if (removed > 0) return { wishlisted: false, productId };
 
-      await this.wishlistRepo.add(userId, productId, tx);
+      if (store && !product.stores.includes(store)) {
+        throw new BadRequestError(
+          `"${product.name}" is not available on this storefront`,
+        );
+      }
+      // Without a storefront: save it on every storefront that sells it.
+      await this.wishlistRepo.add(
+        userId,
+        productId,
+        store ? [store] : product.stores,
+        tx,
+      );
       return { wishlisted: true, productId };
     });
   }
 
-  async removeWishlistItem(userId: string, productId: string): Promise<void> {
-    await this.wishlistRepo.deleteByUserAndProduct(userId, productId);
+  async removeWishlistItem(
+    userId: string,
+    productId: string,
+    store?: StoreSlug,
+  ): Promise<void> {
+    await this.wishlistRepo.remove(userId, productId, store);
   }
 
-  async syncWishlist(userId: string, productIds: string[]): Promise<string[]> {
-    await this.wishlistRepo.syncMany(userId, productIds);
-    return this.wishlistRepo.findProductIdsByUser(userId);
+  async syncWishlist(
+    userId: string,
+    productIds: string[],
+    store?: StoreSlug,
+  ): Promise<string[]> {
+    await this.wishlistRepo.syncMany(userId, productIds, store);
+    return this.wishlistRepo.findProductIdsByUser(userId, store);
   }
 }

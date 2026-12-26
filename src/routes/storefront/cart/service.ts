@@ -7,6 +7,7 @@ import type {
 import type { CartEntity, CartIdentity } from '../../../domain/types/cart';
 import type { ProductEntity, StoreSlug } from '../../../domain/types/catalog';
 import { BadRequestError, NotFoundError } from '../../../utils/errors';
+import { fromPrismaStore } from '../../../utils/store';
 import {
   type PrismaTransactionClient,
   runTransaction,
@@ -94,6 +95,7 @@ export class CartService implements ICartService {
         input.productId,
         size,
         color,
+        input.store,
         tx,
       );
 
@@ -105,7 +107,7 @@ export class CartService implements ICartService {
       }
 
       if (existing) {
-        await this.cartRepo.updateItemQty(existing.id, targetQty, tx);
+        await this.cartRepo.updateItemQty(existing.id, targetQty, tx, input.store);
       } else {
         await this.cartRepo.createItem(
           {
@@ -121,13 +123,14 @@ export class CartService implements ICartService {
       }
     });
 
-    return this.cartRepo.getHydratedCart(identity);
+    return this.cartRepo.getHydratedCart(identity, input.store);
   }
 
   async updateItemQty(
     identity: CartIdentity,
     itemId: string,
     qty: number,
+    store?: StoreSlug,
   ): Promise<CartEntity> {
     assertIdentity(identity);
 
@@ -166,12 +169,13 @@ export class CartService implements ICartService {
       await this.cartRepo.updateItemQty(existing.id, qty, tx);
     });
 
-    return this.cartRepo.getHydratedCart(identity);
+    return this.cartRepo.getHydratedCart(identity, store);
   }
 
   async removeItem(
     identity: CartIdentity,
     itemId: string,
+    store?: StoreSlug,
   ): Promise<CartEntity> {
     assertIdentity(identity);
 
@@ -189,26 +193,30 @@ export class CartService implements ICartService {
       await this.cartRepo.deleteItem(existing.id, tx);
     });
 
-    return this.cartRepo.getHydratedCart(identity);
+    return this.cartRepo.getHydratedCart(identity, store);
   }
 
-  async clearCart(identity: CartIdentity): Promise<CartEntity> {
+  async clearCart(
+    identity: CartIdentity,
+    store?: StoreSlug,
+  ): Promise<CartEntity> {
     assertIdentity(identity);
 
     await runTransaction(async (tx) => {
       const cartId = await this.cartRepo.findCartId(identity, tx);
       if (cartId) {
-        await this.cartRepo.clearCart(cartId, tx);
+        await this.cartRepo.clearCart(cartId, store, tx);
       }
     });
 
-    return this.cartRepo.getHydratedCart(identity);
+    return this.cartRepo.getHydratedCart(identity, store);
   }
 
   async mergeCart(
     userId: string,
     guestId: string | null,
     items: AddCartItemInput[] = [],
+    store?: StoreSlug,
   ): Promise<CartEntity> {
     const userIdentity: CartIdentity = { userId, guestId: null };
 
@@ -233,6 +241,10 @@ export class CartService implements ICartService {
               size: gi.size,
               color: gi.color,
               qty: gi.qty,
+              // Stays in the cart of the storefront it was added on.
+              store: gi.originStore
+                ? fromPrismaStore(gi.originStore)
+                : undefined,
             });
           }
           await this.cartRepo.deleteCart(guestCartId, tx);
@@ -242,7 +254,7 @@ export class CartService implements ICartService {
       await this.mergeItemsIntoCart(userCartId, toMerge, tx);
     });
 
-    return this.cartRepo.getHydratedCart(userIdentity);
+    return this.cartRepo.getHydratedCart(userIdentity, store);
   }
 
   private async mergeItemsIntoCart(
@@ -286,13 +298,14 @@ export class CartService implements ICartService {
         item.productId,
         size,
         color,
+        item.store,
         tx,
       );
       const nextQty = Math.min((existing?.qty ?? 0) + item.qty, available);
       if (nextQty <= 0) continue;
 
       if (existing) {
-        await this.cartRepo.updateItemQty(existing.id, nextQty, tx);
+        await this.cartRepo.updateItemQty(existing.id, nextQty, tx, item.store);
       } else {
         await this.cartRepo.createItem(
           {

@@ -7,18 +7,24 @@ export interface IWishlistRepository {
     userId: string,
     store?: StoreSlug,
   ): Promise<WishlistProductItem[]>;
-  findProductIdsByUser(userId: string): Promise<string[]>;
-  findItemId(
-    userId: string,
-    productId: string,
-    tx?: PrismaTransactionClient,
-  ): Promise<string | null>;
+  findProductIdsByUser(userId: string, store?: StoreSlug): Promise<string[]>;
+  /** Saves the product to the wishlists of these storefronts. */
   add(
     userId: string,
     productId: string,
+    stores: StoreSlug[],
     tx?: PrismaTransactionClient,
   ): Promise<void>;
-  deleteById(id: string, tx?: PrismaTransactionClient): Promise<void>;
-  deleteByUserAndProduct(userId: string, productId: string): Promise<void>;
-  syncMany(userId: string, productIds: string[]): Promise<void>;
+  /** Removes it from one storefront's wishlist, or from all; returns how many. */
+  remove(
+    userId: string,
+    productId: string,
+    store?: StoreSlug,
+    tx?: PrismaTransactionClient,
+  ): Promise<number>;
+  syncMany(
+    userId: string,
+    productIds: string[],
+    store?: StoreSlug,
+  ): Promise<void>;
 }
