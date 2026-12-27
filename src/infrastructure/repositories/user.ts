@@ -8,6 +8,7 @@ import type {
 } from '../../domain/repositories/IUserRepository';
 import type { CustomerProfile } from '../../domain/types/account';
 import type { UserRole } from '../../domain/types/catalog';
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
 function mapUser(row: User): UserEntity {
@@ -53,8 +54,11 @@ export class UserRepository implements IUserRepository {
     return row ? mapProfile(row) : null;
   }
 
-  async create(data: CreateUserData): Promise<UserEntity> {
-    const row = await prisma.user.create({
+  async create(
+    data: CreateUserData,
+    tx?: PrismaTransactionClient,
+  ): Promise<UserEntity> {
+    const row = await (tx ?? prisma).user.create({
       data: {
         email: data.email,
         name: data.name ?? null,
@@ -110,15 +114,17 @@ export class UserRepository implements IUserRepository {
 
   async clearResetTokenAndSetPassword(
     id: string,
+    hashedToken: string,
     passwordHash: string,
-  ): Promise<void> {
-    await prisma.user.update({
-      where: { id },
+  ): Promise<boolean> {
+    const { count } = await prisma.user.updateMany({
+      where: { id, resetToken: hashedToken },
       data: {
         passwordHash,
         resetToken: null,
         resetExpires: null,
       },
     });
+    return count === 1;
   }
 }

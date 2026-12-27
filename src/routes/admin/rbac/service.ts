@@ -30,6 +30,7 @@ import {
   generateRefreshToken,
   hashRefreshToken,
 } from '../../../utils/refreshToken';
+import { runTransaction } from '../../../utils/transaction';
 
 export class AdminRbacService implements IAdminRbacService {
   constructor(
@@ -147,13 +148,14 @@ export class AdminRbacService implements IAdminRbacService {
       throw new UnauthorizedError('Invalid or expired refresh token');
     }
 
-    await this.refreshTokenRepo.revoke(stored.id);
-
+    // Both or neither: a failure between the two would sign the person out.
     const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
-    await this.refreshTokenRepo.create({
-      tokenHash,
-      adminUserId: admin.id,
-      expiresAt,
+    await runTransaction(async (tx) => {
+      if (!(await this.refreshTokenRepo.revoke(stored.id, tx))) {
+        // Another request used this token a moment ago.
+        throw new UnauthorizedError('Invalid or expired refresh token');
+      }
+      await this.refreshTokenRepo.create({ tokenHash, adminUserId: admin.id, expiresAt }, tx);
     });
 
     const accessToken = this.signJwt({

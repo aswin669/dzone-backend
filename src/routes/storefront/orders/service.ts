@@ -448,17 +448,28 @@ export class OrderService implements IOrderService {
     }
 
     if (this.shipping) await this.shipping.assertCancellable(order.id);
-    const cancelled = await runTransaction((tx) =>
-      this.cancelWithRestock(
-        order,
+    const cancelled = await runTransaction(async (tx) => {
+      // The order may have shipped since it was read above.
+      const current = await this.orderRepo.lockById(order.id, tx);
+      if (!current) throw new NotFoundError('Order not found');
+      if (
+        current.orderStatus !== 'CANCELLED' &&
+        !CUSTOMER_CANCELLABLE.includes(current.orderStatus)
+      ) {
+        throw new BadRequestError(
+          `Cannot cancel order in ${current.orderStatus} status`,
+        );
+      }
+      return this.cancelWithRestock(
+        current,
         {
           reason: reason?.trim() || 'Cancelled by customer',
           actor: 'CUSTOMER',
           adminUserId: null,
         },
         tx,
-      ),
-    );
+      );
+    });
     await this.afterCancel(order.id);
     return cancelled;
   }
@@ -489,7 +500,31 @@ export class OrderService implements IOrderService {
     input: UpdateOrderStatusInput,
     actor: OrderActor,
   ): Promise<OrderEntity> {
-    const existing = await this.orderRepo.findById(id);
+    if (input.orderStatus === 'CANCELLED' && this.shipping) {
+      const before = await this.orderRepo.findById(id);
+      if (before && !['CANCELLED', 'DELIVERED'].includes(before.orderStatus)) {
+        await this.shipping.assertCancellable(id);
+      }
+    }
+
+    const { order, cancelled } = await runTransaction((tx) =>
+      this.changeStatus(id, input, actor, tx),
+    );
+    if (cancelled) await this.afterCancel(id);
+    return order;
+  }
+
+  /**
+   * Checks and applies an admin's change on the locked row, so a customer
+   * cancelling (or paying) at the same moment cannot be overwritten.
+   */
+  private async changeStatus(
+    id: string,
+    input: UpdateOrderStatusInput,
+    actor: OrderActor,
+    tx: PrismaTransactionClient,
+  ): Promise<{ order: OrderEntity; cancelled: boolean }> {
+    const existing = await this.orderRepo.lockById(id, tx);
     if (!existing) {
       throw new NotFoundError('Order not found');
     }
@@ -537,53 +572,49 @@ export class OrderService implements IOrderService {
         );
       }
 
-      if (this.shipping) await this.shipping.assertCancellable(existing.id);
-      const result = await runTransaction(async (tx) => {
-        const cancelled = await this.cancelWithRestock(
-          existing,
-          {
-            reason: cancelReason?.trim() || 'Cancelled by admin',
-            actor: 'ADMIN',
-            adminUserId: actor.adminUserId,
-            paymentStatus: tracking.paymentStatus,
-          },
-          tx,
-        );
+      const cancelled = await this.cancelWithRestock(
+        existing,
+        {
+          reason: cancelReason?.trim() || 'Cancelled by admin',
+          actor: 'ADMIN',
+          adminUserId: actor.adminUserId,
+          paymentStatus: tracking.paymentStatus,
+        },
+        tx,
+      );
 
-        const { orderStatus: _s, paymentStatus: _p, ...rest } = tracking;
-        const hasOtherFields = Object.values(rest).some((v) => v !== undefined);
-        return hasOtherFields
-          ? this.orderRepo.updateStatus(id, rest, tx)
-          : cancelled;
-      });
-      await this.afterCancel(existing.id);
-      return result;
+      const { orderStatus: _s, paymentStatus: _p, ...rest } = tracking;
+      const hasOtherFields = Object.values(rest).some((v) => v !== undefined);
+      return {
+        order: hasOtherFields
+          ? await this.orderRepo.updateStatus(id, rest, tx)
+          : cancelled,
+        cancelled: true,
+      };
     }
 
-    return runTransaction(async (tx) => {
-      const updated = await this.orderRepo.updateStatus(id, tracking, tx);
-      if (
-        nextStatus === 'DELIVERED' &&
-        existing.orderStatus !== 'DELIVERED' &&
-        this.affiliate
-      ) {
-        // The commission's return window starts at delivery.
-        await this.affiliate.onOrderDelivered(id, new Date(), tx);
-      }
-      if (nextStatus !== undefined && nextStatus !== existing.orderStatus) {
-        await this.orderRepo.addStatusEvent(
-          {
-            orderId: id,
-            fromStatus: existing.orderStatus,
-            toStatus: nextStatus,
-            actor: 'ADMIN',
-            adminUserId: actor.adminUserId,
-          },
-          tx,
-        );
-      }
-      return updated;
-    });
+    const updated = await this.orderRepo.updateStatus(id, tracking, tx);
+    if (
+      nextStatus === 'DELIVERED' &&
+      existing.orderStatus !== 'DELIVERED' &&
+      this.affiliate
+    ) {
+      // The commission's return window starts at delivery.
+      await this.affiliate.onOrderDelivered(id, new Date(), tx);
+    }
+    if (nextStatus !== undefined && nextStatus !== existing.orderStatus) {
+      await this.orderRepo.addStatusEvent(
+        {
+          orderId: id,
+          fromStatus: existing.orderStatus,
+          toStatus: nextStatus,
+          actor: 'ADMIN',
+          adminUserId: actor.adminUserId,
+        },
+        tx,
+      );
+    }
+    return { order: updated, cancelled: false };
   }
 
   /** Cancels a courier booking that has not been picked up (best effort). */
@@ -630,9 +661,10 @@ export class OrderService implements IOrderService {
       note?: string | null;
       deliveredAt?: Date;
     },
+    outerTx?: PrismaTransactionClient,
   ): Promise<OrderEntity | null> {
     const RANK: Record<string, number> = { PENDING: 0, CONFIRMED: 1, PROCESSING: 2, SHIPPED: 3, DELIVERED: 4 };
-    return runTransaction(async (tx) => {
+    const apply = async (tx: PrismaTransactionClient): Promise<OrderEntity | null> => {
       const order = await this.orderRepo.lockById(orderId, tx);
       if (!order || order.orderStatus === 'CANCELLED') return null;
 
@@ -674,7 +706,8 @@ export class OrderService implements IOrderService {
         tx,
       );
       return (await this.orderRepo.findById(orderId, tx)) ?? updated;
-    });
+    };
+    return outerTx ? apply(outerTx) : runTransaction(apply);
   }
 
   /**

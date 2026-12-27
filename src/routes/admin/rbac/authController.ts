@@ -1,14 +1,18 @@
 import type { FastifyPluginAsync } from 'fastify';
 
 import { requireAdmin } from '../../../middleware/auth';
+import { clientIp, enforceLimit, LIMITS, LOGIN_PER_ACCOUNT } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import { effectivePermissions } from '../../../utils/permissions';
 import { adminLoginBodySchema, refreshTokenBodySchema } from './dto';
 
 const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
+  const loginLimiter = fastify.createRateLimit(LOGIN_PER_ACCOUNT);
+
   fastify.post(
     '/login',
     {
+      config: LIMITS.login,
       schema: {
         tags: ['Admin Auth'],
         summary: 'Admin login (returns JWT + role permissions)',
@@ -28,11 +32,12 @@ const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
         throw new BadRequestError('Invalid login payload', body.error.flatten());
       }
 
+      await enforceLimit(loginLimiter, request);
       const result = await fastify.di.adminRbacService.login(
         body.data.email,
         body.data.password,
         {
-          ipAddress: request.ip,
+          ipAddress: clientIp(request),
           userAgent:
             typeof request.headers['user-agent'] === 'string'
               ? request.headers['user-agent']
@@ -57,6 +62,7 @@ const adminRbacAuthController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/refresh',
     {
+      config: LIMITS.refresh,
       schema: {
         tags: ['Admin Auth'],
         summary: 'Exchange a refresh token for a new access + refresh token pair',

@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import { trackVisitorBodySchema } from '../../admin/analytics/dto';
 
@@ -7,6 +8,7 @@ const storefrontAnalyticsController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/track',
     {
+      config: LIMITS.analytics,
       schema: {
         tags: ['Storefront Analytics'],
         summary: 'Record storefront page view / visitor event',

@@ -1,3 +1,4 @@
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import type { CustomerProfile } from '../types/account';
 import type { UserRole } from '../types/catalog';
 
@@ -31,7 +32,10 @@ export interface IUserRepository {
   findByEmail(email: string): Promise<UserEntity | null>;
   findById(id: string): Promise<UserEntity | null>;
   findProfileById(id: string): Promise<CustomerProfile | null>;
-  create(data: CreateUserData): Promise<UserEntity>;
+  create(
+    data: CreateUserData,
+    tx?: PrismaTransactionClient,
+  ): Promise<UserEntity>;
   updateProfile(
     id: string,
     data: UpdateUserProfileData,
@@ -45,8 +49,10 @@ export interface IUserRepository {
     hashedToken: string,
     now: Date,
   ): Promise<UserEntity | null>;
+  /** Uses up the reset token. False when it was used or replaced meanwhile. */
   clearResetTokenAndSetPassword(
     id: string,
+    hashedToken: string,
     passwordHash: string,
-  ): Promise<void>;
+  ): Promise<boolean>;
 }

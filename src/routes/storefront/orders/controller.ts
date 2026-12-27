@@ -5,6 +5,7 @@ import {
   optionalAuth,
   requireAuth,
 } from '../../../middleware/auth';
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   cancelOrderBodySchema,
@@ -18,6 +19,7 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/',
     {
+      config: LIMITS.placeOrder,
       preHandler: [optionalAuth],
       schema: {
         tags: ['Storefront Orders'],
@@ -82,6 +84,7 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
   fastify.get(
     '/track/:orderNumber',
     {
+      config: LIMITS.orderAction,
       schema: {
         tags: ['Storefront Orders'],
         summary: 'Publicly track an order by orderNumber',
@@ -103,6 +106,7 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
   fastify.patch(
     '/:id/cancel',
     {
+      config: LIMITS.orderAction,
       preHandler: [requireAuth],
       schema: {
         tags: ['Storefront Orders'],

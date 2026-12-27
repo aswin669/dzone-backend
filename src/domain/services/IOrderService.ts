@@ -1,3 +1,4 @@
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import type { AffiliateReferralInput } from '../types/affiliate';
 import type { PaginatedResult, StoreSlug } from '../types/catalog';
 import type {
@@ -106,6 +107,7 @@ export interface IOrderService {
       note?: string | null;
       deliveredAt?: Date;
     },
+    tx?: PrismaTransactionClient,
   ): Promise<OrderEntity | null>;
   cancelMyOrder(
     userId: string,

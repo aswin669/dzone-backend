@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import { validateCouponBodySchema } from './dto';
 
@@ -7,6 +8,7 @@ const storefrontCouponsController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/validate',
     {
+      config: LIMITS.coupon,
       schema: {
         tags: ['Storefront Coupons'],
         summary: 'Validate coupon code for store and subtotal',

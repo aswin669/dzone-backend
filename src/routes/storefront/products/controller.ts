@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   bestsellersQuerySchema,
@@ -61,6 +62,7 @@ const storefrontProductsController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/check-stock',
     {
+      config: LIMITS.stockCheck,
       schema: {
         tags: ['Storefront Products'],
         summary: 'Validate cart/wishlist item stock before checkout',

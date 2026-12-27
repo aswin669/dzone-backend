@@ -108,18 +108,18 @@ export class CartRepository implements ICartRepository {
     tx?: PrismaTransactionClient,
   ): Promise<string> {
     const client = tx ?? prisma;
-    const existingId = await this.findCartId(identity, client);
-    if (existingId) return existingId;
-
-    const created = await client.cart.create({
-      data: {
-        ...(identity.userId
-          ? { userId: identity.userId }
-          : { guestId: identity.guestId }),
-      },
+    const owner = identity.userId
+      ? { userId: identity.userId }
+      : { guestId: identity.guestId! };
+    // Writing the row locks it until the transaction ends, so two quick
+    // clicks add to one line in turn instead of overwriting each other.
+    const cart = await client.cart.upsert({
+      where: owner,
+      create: owner,
+      update: { updatedAt: new Date() },
       select: { id: true },
     });
-    return created.id;
+    return cart.id;
   }
 
   async getHydratedCart(

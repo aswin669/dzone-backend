@@ -7,6 +7,7 @@ import {
   optionalAuth,
   requireAuth,
 } from '../../../middleware/auth';
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   addCartItemBodySchema,
@@ -66,6 +67,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/items',
     {
+      config: LIMITS.shopping,
       preHandler: [optionalAuth],
       schema: {
         tags: ['Storefront Cart'],
@@ -94,6 +96,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
   fastify.patch(
     '/items/:itemId',
     {
+      config: LIMITS.shopping,
       preHandler: [optionalAuth],
       schema: {
         tags: ['Storefront Cart'],
@@ -123,6 +126,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
   fastify.delete(
     '/items/:itemId',
     {
+      config: LIMITS.shopping,
       preHandler: [optionalAuth],
       schema: {
         tags: ['Storefront Cart'],
@@ -147,6 +151,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
   fastify.delete(
     '/',
     {
+      config: LIMITS.shopping,
       preHandler: [optionalAuth],
       schema: {
         tags: ['Storefront Cart'],
@@ -165,6 +170,7 @@ const storefrontCartController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/merge',
     {
+      config: LIMITS.shopping,
       preHandler: [requireAuth],
       schema: {
         tags: ['Storefront Cart'],

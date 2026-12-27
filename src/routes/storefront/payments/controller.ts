@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 
 const startPaymentSchema = z.object({
@@ -38,6 +39,7 @@ const storefrontPaymentsController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/razorpay/order',
     {
+      config: LIMITS.payment,
       schema: {
         tags: ['Payments'],
         summary:
@@ -59,6 +61,7 @@ const storefrontPaymentsController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/razorpay/verify',
     {
+      config: LIMITS.payment,
       schema: {
         tags: ['Payments'],
         summary: 'Confirm a payment with the signature the checkout widget returned',

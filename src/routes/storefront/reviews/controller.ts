@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
 import { type JwtPayload, optionalAuth } from '../../../middleware/auth';
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   createReviewBodySchema,
@@ -32,6 +33,7 @@ const storefrontReviewsController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/products/:productId/reviews',
     {
+      config: LIMITS.review,
       preHandler: [optionalAuth],
       schema: {
         tags: ['Storefront Reviews'],

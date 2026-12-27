@@ -10,7 +10,10 @@ import type {
   PaymentEntity,
   PaymentGatewayName,
 } from '../../domain/types/order';
-import type { PrismaTransactionClient } from '../../utils/transaction';
+import {
+  type PrismaTransactionClient,
+  runTransaction,
+} from '../../utils/transaction';
 import { prisma } from '../prisma';
 
 export function mapPayment(row: Payment): PaymentEntity {
@@ -30,30 +33,36 @@ export function mapPayment(row: Payment): PaymentEntity {
 }
 
 export class PaymentRepository implements IPaymentRepository {
-  async create(data: {
+  async createOrReuse(data: {
     checkoutId: string;
     gateway: PaymentGatewayName;
     gatewayOrderId: string;
     amount: number;
     currency: string;
   }): Promise<PaymentEntity> {
-    const row = await prisma.payment.create({
-      data: {
-        checkoutId: data.checkoutId,
-        gateway: data.gateway as PrismaPaymentGateway,
-        gatewayOrderId: data.gatewayOrderId,
-        amount: data.amount,
-        currency: data.currency,
-      },
+    return runTransaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${data.checkoutId}))`;
+      const open = await this.findOpen(data.checkoutId, data.amount, tx);
+      if (open) return open;
+      const row = await tx.payment.create({
+        data: {
+          checkoutId: data.checkoutId,
+          gateway: data.gateway as PrismaPaymentGateway,
+          gatewayOrderId: data.gatewayOrderId,
+          amount: data.amount,
+          currency: data.currency,
+        },
+      });
+      return mapPayment(row);
     });
-    return mapPayment(row);
   }
 
   async findOpen(
     checkoutId: string,
     amount: number,
+    tx?: PrismaTransactionClient,
   ): Promise<PaymentEntity | null> {
-    const row = await prisma.payment.findFirst({
+    const row = await (tx ?? prisma).payment.findFirst({
       where: {
         checkoutId,
         amount,

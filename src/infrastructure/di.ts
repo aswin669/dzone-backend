@@ -288,8 +288,8 @@ export function registerDi(fastify: FastifyInstance): void {
     settingsRepo: storeSettingsRepo,
     // OrderService is created next and also uses this service.
     orders: {
-      advanceFromCarrier: (id, input): ReturnType<IOrderService['advanceFromCarrier']> =>
-        orderService.advanceFromCarrier(id, input),
+      advanceFromCarrier: (id, input, tx): ReturnType<IOrderService['advanceFromCarrier']> =>
+        orderService.advanceFromCarrier(id, input, tx),
     },
     auditRepo,
   });

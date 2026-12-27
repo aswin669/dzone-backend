@@ -5,6 +5,7 @@ import type {
   IRefreshTokenRepository,
   RefreshTokenEntity,
 } from '../../domain/repositories/IRefreshTokenRepository';
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 
 function mapRefreshToken(row: RefreshToken): RefreshTokenEntity {
@@ -20,8 +21,11 @@ function mapRefreshToken(row: RefreshToken): RefreshTokenEntity {
 }
 
 export class RefreshTokenRepository implements IRefreshTokenRepository {
-  async create(data: CreateRefreshTokenData): Promise<RefreshTokenEntity> {
-    const row = await prisma.refreshToken.create({
+  async create(
+    data: CreateRefreshTokenData,
+    tx?: PrismaTransactionClient,
+  ): Promise<RefreshTokenEntity> {
+    const row = await (tx ?? prisma).refreshToken.create({
       data: {
         tokenHash: data.tokenHash,
         userId: data.userId ?? null,
@@ -39,10 +43,11 @@ export class RefreshTokenRepository implements IRefreshTokenRepository {
     return row ? mapRefreshToken(row) : null;
   }
 
-  async revoke(id: string): Promise<void> {
-    await prisma.refreshToken.update({
-      where: { id },
+  async revoke(id: string, tx?: PrismaTransactionClient): Promise<boolean> {
+    const { count } = await (tx ?? prisma).refreshToken.updateMany({
+      where: { id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    return count === 1;
   }
 }

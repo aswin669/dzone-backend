@@ -19,6 +19,7 @@ import {
   generateRefreshToken,
   hashRefreshToken,
 } from '../../../utils/refreshToken';
+import { runTransaction } from '../../../utils/transaction';
 
 export class CustomerAuthService implements ICustomerAuthService {
   constructor(
@@ -41,24 +42,29 @@ export class CustomerAuthService implements ICustomerAuthService {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
-    const user = await this.userRepo.create({
-      email,
-      name: input.name ?? null,
-      passwordHash,
-      role: 'USER',
+    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+    const user = await runTransaction(async (tx) => {
+      const created = await this.userRepo.create(
+        { email, name: input.name ?? null, passwordHash, role: 'USER' },
+        tx,
+      );
+      await this.refreshTokenRepo.create(
+        { tokenHash, userId: created.id, expiresAt },
+        tx,
+      );
+      return created;
+    }).catch((err: { code?: string }) => {
+      // Two sign-ups with the same email at once.
+      if (err.code === 'P2002') {
+        throw new ConflictError('An account with this email already exists');
+      }
+      throw err;
     });
 
     const accessToken = this.signJwt({
       sub: user.id,
       email: user.email,
       role: user.role,
-    });
-
-    const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
-    await this.refreshTokenRepo.create({
-      tokenHash,
-      userId: user.id,
-      expiresAt,
     });
 
     return {
@@ -128,13 +134,14 @@ export class CustomerAuthService implements ICustomerAuthService {
       throw new UnauthorizedError('Invalid or expired refresh token');
     }
 
-    await this.refreshTokenRepo.revoke(stored.id);
-
+    // Both or neither: a failure between the two would sign the person out.
     const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
-    await this.refreshTokenRepo.create({
-      tokenHash,
-      userId: user.id,
-      expiresAt,
+    await runTransaction(async (tx) => {
+      if (!(await this.refreshTokenRepo.revoke(stored.id, tx))) {
+        // Another request used this token a moment ago.
+        throw new UnauthorizedError('Invalid or expired refresh token');
+      }
+      await this.refreshTokenRepo.create({ tokenHash, userId: user.id, expiresAt }, tx);
     });
 
     const accessToken = this.signJwt({
@@ -201,7 +208,12 @@ export class CustomerAuthService implements ICustomerAuthService {
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await this.userRepo.clearResetTokenAndSetPassword(user.id, passwordHash);
+    const used = await this.userRepo.clearResetTokenAndSetPassword(
+      user.id,
+      hashedToken,
+      passwordHash,
+    );
+    if (!used) throw new BadRequestError('Invalid or expired reset token');
 
     return { message: 'Password updated successfully' };
   }

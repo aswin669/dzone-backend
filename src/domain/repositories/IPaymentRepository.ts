@@ -2,7 +2,11 @@ import type { PrismaTransactionClient } from '../../utils/transaction';
 import type { PaymentEntity, PaymentGatewayName } from '../types/order';
 
 export interface IPaymentRepository {
-  create(data: {
+  /**
+   * Stores a gateway order, unless a simultaneous request already stored one
+   * for this checkout and amount; then that one is returned.
+   */
+  createOrReuse(data: {
     checkoutId: string;
     gateway: PaymentGatewayName;
     gatewayOrderId: string;
@@ -10,7 +14,11 @@ export interface IPaymentRepository {
     currency: string;
   }): Promise<PaymentEntity>;
   /** An unpaid gateway order for this checkout and amount that can be reused. */
-  findOpen(checkoutId: string, amount: number): Promise<PaymentEntity | null>;
+  findOpen(
+    checkoutId: string,
+    amount: number,
+    tx?: PrismaTransactionClient,
+  ): Promise<PaymentEntity | null>;
   findPaidByCheckout(
     checkoutId: string,
     tx?: PrismaTransactionClient,

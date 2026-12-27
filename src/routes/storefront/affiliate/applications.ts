@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z, type ZodTypeAny } from 'zod';
 
+import { clientIp } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   respondBodySchema,
@@ -83,7 +84,7 @@ const storefrontApplicationsController: FastifyPluginAsync = async (fastify) => 
     async (request, reply) => {
       const body = parse(submitApplicationBodySchema, request.body, 'application');
       const data = await svc.submit(body, {
-        ip: request.ip ?? null,
+        ip: clientIp(request),
         userAgent: request.headers['user-agent'] ?? null,
       });
       return reply.status(201).send({ status: 'success', data });

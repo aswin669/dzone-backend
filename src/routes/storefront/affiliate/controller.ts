@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
+import { clientIp } from '../../../middleware/rateLimits';
 import { trackClickBodySchema } from '../../admin/affiliate/dto';
 
 /**
@@ -20,7 +21,7 @@ const storefrontAffiliateController: FastifyPluginAsync = async (fastify) => {
 
       const result = await fastify.di.affiliateService.trackClick({
         ...body.data,
-        ip: request.ip,
+        ip: clientIp(request),
         userAgent: request.headers['user-agent'] ?? null,
       });
       if (!result) return reply.status(204).send();

@@ -1,3 +1,5 @@
+import type { PrismaTransactionClient } from '../../utils/transaction';
+
 export interface RefreshTokenEntity {
   id: string;
   tokenHash: string;
@@ -16,7 +18,11 @@ export interface CreateRefreshTokenData {
 }
 
 export interface IRefreshTokenRepository {
-  create(data: CreateRefreshTokenData): Promise<RefreshTokenEntity>;
+  create(
+    data: CreateRefreshTokenData,
+    tx?: PrismaTransactionClient,
+  ): Promise<RefreshTokenEntity>;
   findByHash(tokenHash: string): Promise<RefreshTokenEntity | null>;
-  revoke(id: string): Promise<void>;
+  /** Revokes a live token. False when it was already revoked. */
+  revoke(id: string, tx?: PrismaTransactionClient): Promise<boolean>;
 }

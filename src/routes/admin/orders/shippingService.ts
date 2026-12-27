@@ -18,6 +18,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from '../../../utils/errors';
+import { type PrismaTransactionClient, runTransaction } from '../../../utils/transaction';
 
 const DAY_MS = 86_400_000;
 /** How long a courier price is reused: long enough that the order charges what checkout showed. */
@@ -496,12 +497,13 @@ export class ShippingService {
       );
     }
     if (s.providerOrderId) await this.deps.provider.cancel([s.providerOrderId]);
-    await this.deps.shipments.transition(s.id, BEFORE_PICKUP, { status: 'CANCELLED', cancelledAt: new Date() });
-    await this.deps.orders.advanceFromCarrier(order.id, {
-      courier: null,
-      awb: null,
-      trackingUrl: null,
-      ...this.stages(order, null),
+    await runTransaction(async (tx) => {
+      await this.deps.shipments.transition(s.id, BEFORE_PICKUP, { status: 'CANCELLED', cancelledAt: new Date() }, tx);
+      await this.deps.orders.advanceFromCarrier(
+        order.id,
+        { courier: null, awb: null, trackingUrl: null, ...this.stages(order, null) },
+        tx,
+      );
     });
     await this.audit(actor, 'SHIPMENT_CANCEL', orderId, { awb: s.awb });
     return this.getForOrder(orderId);
@@ -695,28 +697,39 @@ export class ShippingService {
     }
 
     const at = latest.scan.occurredAt;
-    const moved = await this.deps.shipments.transition(s.id, [s.status], {
-      status: next,
-      rawStatus: latest.scan.rawStatus.slice(0, 120),
-      lastEventAt: at,
-      ...(RANK[next] >= RANK.PICKED_UP && next !== 'CANCELLED' && !s.pickedUpAt ? { pickedUpAt: at } : {}),
-      ...(next === 'DELIVERED' ? { deliveredAt: at } : {}),
-      ...(next === 'CANCELLED' ? { cancelledAt: at } : {}),
+    const { rawStatus } = latest.scan;
+    // Together, or a failure in between would leave a delivered parcel on an
+    // order that never becomes delivered: the next update sees nothing to do.
+    const moved = await runTransaction(async (tx) => {
+      const changed = await this.deps.shipments.transition(s.id, [s.status], {
+        status: next,
+        rawStatus: rawStatus.slice(0, 120),
+        lastEventAt: at,
+        ...(RANK[next] >= RANK.PICKED_UP && next !== 'CANCELLED' && !s.pickedUpAt ? { pickedUpAt: at } : {}),
+        ...(next === 'DELIVERED' ? { deliveredAt: at } : {}),
+        ...(next === 'CANCELLED' ? { cancelledAt: at } : {}),
+      }, tx);
+      if (!changed) return null;
+
+      const fresh = (await this.deps.shipments.findById(s.id, tx))!;
+      const order = await this.deps.orderRepo.findById(s.orderId, tx);
+      if (!order) return { fresh, order: null };
+
+      if (next === 'DELIVERED') {
+        await this.syncOrder(order, fresh, 'DELIVERED', `Delivered by ${fresh.courierName ?? 'courier'}`, tx, at);
+      } else if (['PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'UNDELIVERED'].includes(next)) {
+        await this.syncOrder(order, fresh, 'SHIPPED', `${rawStatus} (${fresh.courierName ?? 'courier'})`, tx);
+      } else if (next === 'PICKUP_SCHEDULED' || next === 'AWB_ASSIGNED') {
+        await this.syncOrder(order, fresh, 'PROCESSING', null, tx);
+      } else {
+        await this.syncOrder(order, fresh, undefined, null, tx);
+      }
+      return { fresh, order };
     });
     if (!moved) return (await this.deps.shipments.findById(s.id))?.status ?? s.status;
 
-    const fresh = (await this.deps.shipments.findById(s.id))!;
-    const order = await this.deps.orderRepo.findById(s.orderId);
-    if (!order) return next;
-
-    if (next === 'DELIVERED') {
-      await this.syncOrder(order, fresh, 'DELIVERED', `Delivered by ${fresh.courierName ?? 'courier'}`, at);
-    } else if (['PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'UNDELIVERED'].includes(next)) {
-      await this.syncOrder(order, fresh, 'SHIPPED', `${latest.scan.rawStatus} (${fresh.courierName ?? 'courier'})`);
-    } else if (next === 'PICKUP_SCHEDULED' || next === 'AWB_ASSIGNED') {
-      await this.syncOrder(order, fresh, 'PROCESSING', null);
-    } else {
-      await this.syncOrder(order, fresh, undefined, null);
+    const { fresh, order } = moved;
+    if (order) {
       const msg: Partial<Record<ShipmentStatus, [string, string]>> = {
         RTO_INITIATED: [`Parcel returning: ${order.orderNumber}`, `The courier is returning ${order.orderNumber} (AWB ${fresh.awb}). When it arrives, check the goods and cancel the order to restock it.`],
         RTO_DELIVERED: [`Parcel returned: ${order.orderNumber}`, `${order.orderNumber} (AWB ${fresh.awb}) is back at the warehouse. Check the goods, then cancel the order to restock and refund it.`],
@@ -741,6 +754,7 @@ export class ShippingService {
     s: ShipmentEntity,
     orderStatus: 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | undefined,
     note: string | null,
+    tx?: PrismaTransactionClient,
     deliveredAt?: Date,
   ): Promise<void> {
     await this.deps.orders.advanceFromCarrier(order.id, {
@@ -751,7 +765,7 @@ export class ShippingService {
       ...this.stages(order, s),
       note,
       deliveredAt,
-    });
+    }, tx);
   }
 
   private async lineItems(order: OrderEntity) {

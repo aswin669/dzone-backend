@@ -131,7 +131,7 @@ export class PaymentService {
         receipt: checkoutId,
         notes: { checkoutId },
       });
-      payment = await this.deps.paymentRepo.create({
+      payment = await this.deps.paymentRepo.createOrReuse({
         checkoutId,
         gateway: this.deps.gateway.name,
         gatewayOrderId: gatewayOrder.id,

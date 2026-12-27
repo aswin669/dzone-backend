@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
 import { type JwtPayload, requireAuth } from '../../../middleware/auth';
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   syncWishlistBodySchema,
@@ -39,6 +40,7 @@ const storefrontWishlistController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/toggle',
     {
+      config: LIMITS.shopping,
       schema: {
         tags: ['Storefront Wishlist'],
         security: [{ bearerAuth: [] }],
@@ -66,6 +68,7 @@ const storefrontWishlistController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/sync',
     {
+      config: LIMITS.shopping,
       schema: {
         tags: ['Storefront Wishlist'],
         security: [{ bearerAuth: [] }],
@@ -93,6 +96,7 @@ const storefrontWishlistController: FastifyPluginAsync = async (fastify) => {
   fastify.delete(
     '/:productId',
     {
+      config: LIMITS.shopping,
       schema: {
         tags: ['Storefront Wishlist'],
         security: [{ bearerAuth: [] }],

@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
+import { enforceLimit, LIMITS, LOGIN_PER_ACCOUNT, RESET_EMAIL_PER_ACCOUNT } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
   customerLoginBodySchema,
@@ -10,9 +11,13 @@ import {
 } from './dto';
 
 const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
+  const loginLimiter = fastify.createRateLimit(LOGIN_PER_ACCOUNT);
+  const resetEmailLimiter = fastify.createRateLimit(RESET_EMAIL_PER_ACCOUNT);
+
   fastify.post(
     '/register',
     {
+      config: LIMITS.register,
       schema: {
         tags: ['Storefront Auth'],
         summary: 'Register a customer account',
@@ -41,6 +46,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/login',
     {
+      config: LIMITS.login,
       schema: {
         tags: ['Storefront Auth'],
         summary: 'Login as customer (or admin)',
@@ -60,6 +66,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
         throw new BadRequestError('Invalid login payload', body.error.flatten());
       }
 
+      await enforceLimit(loginLimiter, request);
       const result = await fastify.di.customerAuthService.login(
         body.data.email,
         body.data.password,
@@ -71,6 +78,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/refresh',
     {
+      config: LIMITS.refresh,
       schema: {
         tags: ['Storefront Auth'],
         summary: 'Exchange a refresh token for a new access + refresh token pair',
@@ -127,6 +135,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/forgot-password',
     {
+      config: LIMITS.passwordReset,
       schema: {
         tags: ['Storefront Auth'],
         summary: 'Send password reset link if email is registered',
@@ -145,6 +154,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
         throw new BadRequestError('Email is required', body.error.flatten());
       }
 
+      await enforceLimit(resetEmailLimiter, request);
       const result = await fastify.di.customerAuthService.forgotPassword(
         body.data.email,
       );
@@ -155,6 +165,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/reset-password',
     {
+      config: LIMITS.passwordReset,
       schema: {
         tags: ['Storefront Auth'],
         summary: 'Reset password using token from email',

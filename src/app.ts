@@ -12,6 +12,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { registerDi } from './infrastructure/di';
 import { prisma } from './infrastructure/prisma';
 import { registerPublicCache } from './middleware/publicCache';
+import { clientIp, rateLimitError, rateLimitKey } from './middleware/rateLimits';
 import adminAnalyticsRoutes from './routes/admin/analytics';
 import adminCategoryRoutes from './routes/admin/categories';
 import adminContactsRoutes from './routes/admin/contacts';
@@ -126,6 +127,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   // requests that opt in with `x-test-rate-limit: on`.
   await fastify.register(rateLimit, {
     global: false,
+    keyGenerator: rateLimitKey,
+    errorResponseBuilder: rateLimitError,
     ...(process.env.NODE_ENV === 'test'
       ? { allowList: (req: { headers: Record<string, unknown> }) => req.headers['x-test-rate-limit'] !== 'on' }
       : {}),
@@ -349,7 +352,7 @@ export async function buildApp(): Promise<FastifyInstance> {
           action,
           resource,
           resourceId,
-          ipAddress: request.ip,
+          ipAddress: clientIp(request),
           userAgent:
             typeof request.headers['user-agent'] === 'string'
               ? request.headers['user-agent']

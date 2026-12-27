@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
+import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import { createContactBodySchema } from './dto';
 
@@ -7,6 +8,7 @@ const storefrontContactController: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/',
     {
+      config: LIMITS.contact,
       schema: {
         tags: ['Storefront Contact'],
         summary: 'Submit a public contact inquiry',
