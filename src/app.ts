@@ -59,6 +59,8 @@ import { AppError } from './utils/errors';
 export async function buildApp(): Promise<FastifyInstance> {
   const fastify = Fastify({
     logger: process.env.NODE_ENV !== 'test',
+    // The default of 100 rejects products whose slug (made from the name) is longer.
+    routerOptions: { maxParamLength: 500 },
   });
 
   await fastify.register(cors, {
