@@ -36,6 +36,16 @@ import { prisma } from '../prisma';
 /** The shop's days are Indian days: read with the UTC methods, this gives India's date. */
 const indiaTime = (d: Date) => new Date(d.getTime() + 330 * 60 * 1000);
 
+/** Refunds that have been paid out; one still being decided or refused changes nothing. */
+const completedRefunds = {
+  where: { status: 'PROCESSED' },
+  select: { amount: true },
+} satisfies Prisma.Order$refundsArgs;
+
+/** What an order brought in: its total less the money given back. */
+const netTotal = (o: { total: Prisma.Decimal; refunds: { amount: Prisma.Decimal }[] }) =>
+  o.refunds.reduce((left, r) => left - Number(r.amount), Number(o.total));
+
 export class AnalyticsRepository implements IAnalyticsRepository {
   async getOverview(
     days: number,
@@ -55,17 +65,11 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     };
 
     const [
-      revenueAgg,
       ordersCount,
       customersCount,
       lowStockCount,
       recentOrders,
     ] = await Promise.all([
-      prisma.order.aggregate({
-        where: orderWhere,
-        _sum: { total: true },
-        _avg: { total: true },
-      }),
       prisma.order.count({ where: orderWhere }),
       prisma.user.count({ where: { role: UserRole.USER } }),
       prisma.product.count({
@@ -76,7 +80,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       }),
       prisma.order.findMany({
         where: orderWhere,
-        select: { total: true, createdAt: true },
+        select: { total: true, createdAt: true, refunds: completedRefunds },
         orderBy: { createdAt: 'asc' },
       }),
     ]);
@@ -85,15 +89,16 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     for (const o of recentOrders) {
       const date = indiaTime(o.createdAt).toISOString().slice(0, 10);
       const existing = dailyMap.get(date) ?? { date, revenue: 0, orders: 0 };
-      existing.revenue = Number((existing.revenue + Number(o.total)).toFixed(2));
+      existing.revenue = Number((existing.revenue + netTotal(o)).toFixed(2));
       existing.orders += 1;
       dailyMap.set(date, existing);
     }
 
+    const totalRevenue = recentOrders.reduce((sum, o) => sum + netTotal(o), 0);
     return {
-      totalRevenue: revenueAgg._sum.total ? Number(revenueAgg._sum.total) : 0,
-      avgOrderValue: revenueAgg._avg.total
-        ? Math.round(Number(revenueAgg._avg.total))
+      totalRevenue: Number(totalRevenue.toFixed(2)),
+      avgOrderValue: recentOrders.length
+        ? Math.round(totalRevenue / recentOrders.length)
         : 0,
       ordersCount,
       customersCount,
@@ -117,23 +122,29 @@ export class AnalyticsRepository implements IAnalyticsRepository {
 
     const [
       currentOrders,
-      prevRevenueAgg,
+      prevOrders,
       totalCustomers,
       lowStockCount,
       orderItems,
     ] = await Promise.all([
       prisma.order.findMany({
         where: { ...storeFilter, createdAt: { gte: since } },
-        select: { total: true, orderStatus: true, store: true, createdAt: true },
+        select: {
+          total: true,
+          orderStatus: true,
+          store: true,
+          createdAt: true,
+          refunds: completedRefunds,
+        },
         orderBy: { createdAt: 'asc' },
       }),
-      prisma.order.aggregate({
+      prisma.order.findMany({
         where: {
           ...storeFilter,
           createdAt: { gte: prevSince, lt: since },
           orderStatus: { notIn: [PrismaOrderStatus.CANCELLED, PrismaOrderStatus.PENDING] },
         },
-        _sum: { total: true },
+        select: { total: true, refunds: completedRefunds },
       }),
       prisma.user.count({ where: { role: UserRole.USER } }),
       prisma.product.count({
@@ -190,7 +201,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
     for (const o of currentOrders) {
       // Cancelled orders, and orders still awaiting online payment, are not sales.
       if (o.orderStatus === PrismaOrderStatus.CANCELLED || o.orderStatus === PrismaOrderStatus.PENDING) continue;
-      const amt = Number(o.total);
+      const amt = netTotal(o);
       totalRevenue += amt;
       validOrders += 1;
       if (
@@ -236,9 +247,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       storefrontMap.set(orderStore, sEntry);
     }
 
-    const prevRevenue = prevRevenueAgg._sum.total
-      ? Number(prevRevenueAgg._sum.total)
-      : 0;
+    const prevRevenue = prevOrders.reduce((sum, o) => sum + netTotal(o), 0);
     const revenueGrowthPercent =
       prevRevenue > 0
         ? Number((((totalRevenue - prevRevenue) / prevRevenue) * 100).toFixed(1))

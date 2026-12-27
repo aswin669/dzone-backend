@@ -263,6 +263,47 @@ describe('Orders, refunds, payments & inventory (E2E)', () => {
     ]);
   });
 
+  it('takes completed refunds off revenue, and only those', async () => {
+    const figures = async () => {
+      const get = (path: string) =>
+        request(app.server).get(`/api/admin/analytics/${path}`).set(auth()).expect(200);
+      const [overview, dashboard] = await Promise.all([
+        get('overview?store=dream-moto'),
+        get('dashboard?store=dream-moto'),
+      ]);
+      const sum = (days: { revenue: number }[]) => days.reduce((s, d) => s + d.revenue, 0);
+      return [
+        overview.body.data.totalRevenue,
+        sum(overview.body.data.dailyRevenue),
+        dashboard.body.data.kpis.totalRevenue,
+        sum(dashboard.body.data.dailySales),
+        dashboard.body.data.revenueByStorefront[0]?.revenue ?? 0,
+      ].map((n: number) => Number(n.toFixed(2)));
+    };
+    const [before] = await figures();
+
+    const p = await product(1000, 10);
+    const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 3 }]));
+    await setStatus(orders[0].id, { orderStatus: 'DELIVERED', paymentStatus: 'PAID' }).expect(200);
+    expect(await figures()).toEqual(Array(5).fill(before + 3000));
+
+    const url = `/api/admin/orders/${orders[0].id}/refunds`;
+    const refund = await request(app.server)
+      .post(url)
+      .set(auth())
+      .send({ amount: 500.5, reason: 'Scratched' })
+      .expect(201);
+    // Asked for, not paid out yet.
+    expect(await figures()).toEqual(Array(5).fill(before + 3000));
+
+    await request(app.server)
+      .post(`${url}/${refund.body.data.id}/process`)
+      .set(auth())
+      .send({ method: 'MANUAL', reference: 'UPI-1' })
+      .expect(200);
+    expect(await figures()).toEqual(Array(5).fill(before + 2499.5));
+  });
+
   it('cancelling a paid order queues a refund and does not restock units a refund already returned', async () => {
     const p = await product(1000, 10);
     const { orders } = await placeOrder(orderBody([{ productId: p.id, qty: 2 }]));
