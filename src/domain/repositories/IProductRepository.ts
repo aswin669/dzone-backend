@@ -135,8 +135,11 @@ export interface IProductRepository {
     limit: number,
     store?: StoreSlug,
   ): Promise<ProductEntity[]>;
-  /** Products shown on `store` priced below their old price, biggest saving first. */
-  findDiscounted(store: StoreSlug, limit: number): Promise<ProductEntity[]>;
+  /**
+   * Products shown on `store` that are priced below their old price or named
+   * in `onSaleIds`, at normal prices. Unordered: the saving depends on sales.
+   */
+  findDiscounted(store: StoreSlug, onSaleIds: string[]): Promise<ProductEntity[]>;
   /** For each ceiling, how many products shown on `store` cost at most that much. */
   countAtOrBelowPrices(store: StoreSlug, ceilings: number[]): Promise<Map<number, number>>;
   findById(

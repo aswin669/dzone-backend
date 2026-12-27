@@ -3,7 +3,7 @@ import type { ReviewEntity, ReviewStatus } from '../types/review';
 
 export interface CreateReviewInput {
   productId: string;
-  userId: string | null;
+  userId: string;
   userName?: string | null;
   authorName?: string;
   rating: number;

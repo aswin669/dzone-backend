@@ -110,6 +110,13 @@ describe('Customer Account, Addresses & Password Reset API (E2E)', () => {
       })
       .expect(201);
 
+    // Without a mail server the customer is told, instead of waiting for an email.
+    await request(app.server)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'reset@dzone.test' })
+      .expect(503);
+    const configured = jest.spyOn(app.di.emailService, 'isConfigured').mockReturnValue(true);
+
     // Spy on emailService.sendMail to capture raw token
     let sentText = '';
     const spy = jest
@@ -161,5 +168,6 @@ describe('Customer Account, Addresses & Password Reset API (E2E)', () => {
       .expect(400);
 
     spy.mockRestore();
+    configured.mockRestore();
   });
 });

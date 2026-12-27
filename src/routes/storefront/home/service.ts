@@ -5,10 +5,12 @@ import type {
   HomeCategory,
   HomeCategoryRow,
   HomePriceBand,
+  HomeSale,
   IStorefrontHomeService,
   StorefrontHome,
 } from '../../../domain/services/IStorefrontHomeService';
 import type { ProductEntity, StoreSlug } from '../../../domain/types/catalog';
+import { withSalePrice } from '../../../utils/salePricing';
 
 /** Candidate "Under ₹N" ceilings, smallest first. */
 export const PRICE_CEILINGS = [99, 199, 299, 499, 999, 1499, 1999, 2999, 4999, 9999];
@@ -48,21 +50,70 @@ export class StorefrontHomeService implements IStorefrontHomeService {
         .findStorefrontMany({ store, page: 1, limit: ROW_SIZE, sort: extra.sort ?? 'newest', ...extra })
         .then((r) => r.items);
 
-    const [banners, allCategories, deals, featured, bestsellers, newArrivals, priceCounts] =
+    const now = new Date();
+    const offersLoad = this.marketingRepo.findSaleOffers(store);
+    const [
+      offers,
+      flashSales,
+      limitedDeals,
+      banners,
+      allCategories,
+      discounted,
+      featured,
+      bestsellers,
+      newArrivals,
+      priceCounts,
+    ] =
       await Promise.all([
-        this.marketingRepo.findActiveBanners(new Date(), store),
+        offersLoad,
+        this.marketingRepo.findActiveFlashSales(now, store),
+        this.marketingRepo.findActiveDeals(now, store),
+        this.marketingRepo.findActiveBanners(now, store),
         this.categoryRepo.findMany({
           store,
           status: 'Active',
           onlyVisible: true,
           onlyActiveProductsCount: true,
         }),
-        this.productRepo.findDiscounted(store, ROW_SIZE),
+        offersLoad.then((o) =>
+          this.productRepo.findDiscounted(store, [...o.keys()].map((k) => k.slice(store.length + 1))),
+        ),
         list({ isFeatured: true }),
         this.productRepo.findBestsellers(ROW_SIZE, store),
         list({ isNewArrival: true }),
         this.productRepo.countAtOrBelowPrices(store, PRICE_CEILINGS),
       ]);
+
+    const priced = (products: ProductEntity[]) =>
+      products.map((p) => withSalePrice(p, store, offers));
+    const saving = (p: ProductEntity) => (p.oldPrice ? 1 - p.price / p.oldPrice : 0);
+    const reduced = priced(discounted).sort((a, b) => saving(b) - saving(a));
+
+    // Only products shoppers can see here, and only while the price is lower.
+    const onSale = new Map(reduced.filter((p) => p.saleEndsAt).map((p) => [p.id, p]));
+    const pick = (ids: string[]) =>
+      [...new Set(ids)].map((id) => onSale.get(id)).filter((p): p is ProductEntity => !!p);
+    const sales: HomeSale[] = [
+      ...flashSales.map((s) => ({
+        id: s.id,
+        name: s.name,
+        discountPercent: s.discountPercent,
+        endsAt: s.endTime,
+        products: pick(s.productIds),
+      })),
+      ...(limitedDeals.length > 0
+        ? [
+            {
+              id: 'deals',
+              name: 'Limited-time deals',
+              discountPercent: null,
+              // Sorted by end time: the first to finish.
+              endsAt: (limitedDeals.find((d) => onSale.has(d.productId)) ?? limitedDeals[0]).endTime,
+              products: pick(limitedDeals.map((d) => d.productId)),
+            },
+          ]
+        : []),
+    ].filter((s) => s.products.length > 0);
 
     const categories: HomeCategory[] = allCategories
       .filter((c) => (c.productCount ?? 0) > 0)
@@ -86,15 +137,17 @@ export class StorefrontHomeService implements IStorefrontHomeService {
       await Promise.all(
         biggest.map(async (c) => ({
           category: { id: c.id, name: c.name, slug: c.slug },
-          products: (
-            await this.productRepo.findStorefrontMany({
-              store,
-              category: c.id,
-              page: 1,
-              limit: ROW_SIZE,
-              sort: 'newest',
-            })
-          ).items,
+          products: priced(
+            (
+              await this.productRepo.findStorefrontMany({
+                store,
+                category: c.id,
+                page: 1,
+                limit: ROW_SIZE,
+                sort: 'newest',
+              })
+            ).items,
+          ),
         })),
       )
     ).filter((row) => row.products.length > 0);
@@ -103,10 +156,11 @@ export class StorefrontHomeService implements IStorefrontHomeService {
       store,
       banners,
       categories,
-      deals,
-      topPicks,
-      bestsellers,
-      newArrivals: latest,
+      sales,
+      deals: reduced.filter((p) => saving(p) > 0).slice(0, ROW_SIZE),
+      topPicks: priced(topPicks),
+      bestsellers: priced(bestsellers),
+      newArrivals: priced(latest),
       priceBands: pickPriceBands(priceCounts),
       categoryRows,
     };

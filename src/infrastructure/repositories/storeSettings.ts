@@ -151,7 +151,7 @@ export class StoreSettingsRepository implements IStoreSettingsRepository {
         store: prismaStore,
         storeName:
           data.storeName ??
-          (store === 'dream-moto' ? 'DREAM MOTO' : 'DREAMS DECORE'),
+          (store === 'dream-moto' ? 'DREAM MOTO' : 'DECORE DREAMS'),
         tagline: data.tagline ?? null,
         supportEmail: data.supportEmail ?? null,
         supportPhone: data.supportPhone ?? null,

@@ -10,6 +10,8 @@ export interface UserEntity {
   avatar: string | null;
   passwordHash: string;
   role: UserRole;
+  status: 'ACTIVE' | 'BLOCKED';
+  emailVerifiedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,4 +57,8 @@ export interface IUserRepository {
     hashedToken: string,
     passwordHash: string,
   ): Promise<boolean>;
+  setPassword(id: string, passwordHash: string): Promise<void>;
+  setVerifyToken(id: string, hashedToken: string, expiresAt: Date): Promise<void>;
+  /** Marks the email verified. False when the token is unknown, used or expired. */
+  verifyEmail(hashedToken: string, now: Date): Promise<boolean>;
 }

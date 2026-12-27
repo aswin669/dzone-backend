@@ -76,6 +76,7 @@ export const createCouponBodySchema = z.object({
   minOrder: z.number().nonnegative().optional(),
   maxDiscount: z.number().positive().nullable().optional(),
   usageLimit: z.number().int().positive().nullable().optional(),
+  perCustomerLimit: z.number().int().positive().nullable().optional(),
   expiryDate: z.coerce.date(),
   isActive: z.boolean().optional(),
 });

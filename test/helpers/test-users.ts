@@ -77,8 +77,8 @@ export async function setupRegularUserToken(app: TestApp): Promise<string> {
 let customerSeq = 0;
 
 /**
- * Authorization header for a fresh signed-in customer. D-Zone orders need
- * one; the other storefronts still take guest orders.
+ * Authorization header for a fresh signed-in customer. Every order needs
+ * one.
  */
 export async function customerAuthHeader(app: TestApp): Promise<{ Authorization: string }> {
   customerSeq += 1;

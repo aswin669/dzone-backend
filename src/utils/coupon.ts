@@ -79,3 +79,13 @@ export function allocateDiscount(
   });
   return shares;
 }
+
+export function assertCouponCustomerLimit(coupon: CouponEntity, uses: number): void {
+  if (coupon.perCustomerLimit !== null && uses >= coupon.perCustomerLimit) {
+    throw new BadRequestError(
+      coupon.perCustomerLimit === 1
+        ? 'You have already used this coupon'
+        : `You can use this coupon ${coupon.perCustomerLimit} times only`,
+    );
+  }
+}

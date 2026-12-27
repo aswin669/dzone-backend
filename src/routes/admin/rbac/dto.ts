@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { passwordSchema } from '../../../utils/fields';
 import { isKnownPermission } from '../../../utils/permissions';
 import { normalizedStoreSchema } from '../../../utils/validation';
 
@@ -39,7 +40,7 @@ export const updateAdminRoleBodySchema = createAdminRoleBodySchema.partial();
 export const createAdminOperatorBodySchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().email(),
-  password: z.string().min(6).max(128),
+  password: passwordSchema,
   avatar: z.string().trim().url().nullable().optional(),
   roleId: z.string().cuid(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),

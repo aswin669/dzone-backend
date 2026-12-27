@@ -24,6 +24,9 @@ export interface IReviewRepository {
   findFeatured(limit: number, store?: StoreSlug): Promise<ReviewEntity[]>;
   findById(id: string): Promise<ReviewEntity | null>;
   findAdminMany(filter: AdminReviewFilter): Promise<PaginatedResult<ReviewEntity>>;
+  /** Whether the customer has received an order with this product. */
+  hasReceived(userId: string, productId: string): Promise<boolean>;
+  existsByUser(userId: string, productId: string): Promise<boolean>;
   create(data: CreateReviewData): Promise<ReviewEntity>;
   update(
     id: string,

@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 
 import { type JwtPayload, requireAuth } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
+import { issueMessage } from '../../../utils/fields';
 import {
   addressIdParamSchema,
   createAddressBodySchema,
@@ -40,7 +41,7 @@ const storefrontAccountController: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const body = updateProfileBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid profile payload', body.error.flatten());
+        throw new BadRequestError(issueMessage(body.error, 'Please check your details'), body.error.flatten());
       }
       const user = request.user as JwtPayload;
       const updated = await fastify.di.accountService.updateMyProfile(
@@ -79,7 +80,7 @@ const storefrontAccountController: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const body = createAddressBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid address payload', body.error.flatten());
+        throw new BadRequestError(issueMessage(body.error, 'Please check the address'), body.error.flatten());
       }
       const user = request.user as JwtPayload;
       const created = await fastify.di.accountService.createAddress(
@@ -106,7 +107,7 @@ const storefrontAccountController: FastifyPluginAsync = async (fastify) => {
       }
       const body = updateAddressBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid address payload', body.error.flatten());
+        throw new BadRequestError(issueMessage(body.error, 'Please check the address'), body.error.flatten());
       }
       const user = request.user as JwtPayload;
       const updated = await fastify.di.accountService.updateAddress(

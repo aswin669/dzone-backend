@@ -13,6 +13,7 @@ import type {
   CouponValidationResult,
 } from '../../../domain/types/marketing';
 import {
+  assertCouponCustomerLimit,
   assertCouponMinOrder,
   assertCouponUsable,
   computeCouponDiscount,
@@ -37,6 +38,13 @@ export class CouponService implements ICouponService {
       throw new BadRequestError('Coupon is not valid for this store');
     }
 
+    if (input.userId && coupon.perCustomerLimit !== null) {
+      assertCouponCustomerLimit(
+        coupon,
+        await this.couponRepo.countCustomerUses(coupon.id, { userId: input.userId, email: null }),
+      );
+    }
+
     assertCouponMinOrder(coupon, input.subtotal);
     const discount = computeCouponDiscount(coupon, input.subtotal);
 
@@ -49,11 +57,18 @@ export class CouponService implements ICouponService {
     };
   }
 
+  private assertPercentage(type: CouponEntity['type'], value: number): void {
+    if (type === 'PERCENTAGE' && value > 100) {
+      throw new BadRequestError('A percentage coupon cannot exceed 100%');
+    }
+  }
+
   async listCoupons(filter: CouponFilter): Promise<CouponEntity[]> {
     return this.couponRepo.findMany(filter);
   }
 
   async createCoupon(input: CreateCouponData): Promise<CouponEntity> {
+    this.assertPercentage(input.type, input.value);
     const existing = await this.couponRepo.findByCode(input.code);
     if (existing) {
       throw new ConflictError(`Coupon code "${existing.code}" already exists`);
@@ -67,6 +82,7 @@ export class CouponService implements ICouponService {
   ): Promise<CouponEntity> {
     const existing = await this.couponRepo.findById(id);
     if (!existing) throw new NotFoundError('Coupon not found');
+    this.assertPercentage(input.type ?? existing.type, input.value ?? existing.value);
 
     if (input.code) {
       const normalized = input.code.trim().toUpperCase();

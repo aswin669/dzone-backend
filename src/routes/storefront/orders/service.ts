@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import type { IAuditAndOperationsRepository } from '../../../domain/repositories/IAuditRepository';
 import type { ICartRepository } from '../../../domain/repositories/ICartRepository';
 import type { ICouponRepository } from '../../../domain/repositories/ICouponRepository';
+import type { IMarketingRepository } from '../../../domain/repositories/IMarketingRepository';
 import type { IOrderRepository } from '../../../domain/repositories/IOrderRepository';
 import type { IPaymentRepository } from '../../../domain/repositories/IPaymentRepository';
 import type { IProductRepository } from '../../../domain/repositories/IProductRepository';
@@ -38,6 +39,7 @@ import type {
 } from '../../../domain/types/order';
 import {
   allocateDiscount,
+  assertCouponCustomerLimit,
   assertCouponMinOrder,
   assertCouponUsable,
   computeCouponDiscount,
@@ -49,13 +51,17 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  PriceChangedError,
+  ServiceUnavailableError,
   UnauthorizedError,
 } from '../../../utils/errors';
+import { offerFor, salePrice } from '../../../utils/salePricing';
 import {
   type PrismaTransactionClient,
   runTransaction,
 } from '../../../utils/transaction';
 import type { AttributableOrder } from '../../admin/affiliate/service';
+import type { OrderEmailKind } from '../../../services/email/shopTemplates';
 import { restockedQtyByItem, restockOrderItem } from './restock';
 
 /** The affiliate hooks checkout and the order lifecycle call, in their transaction. */
@@ -111,7 +117,17 @@ interface ResolvedLine {
   qty: number;
 }
 
+/** Emails to the customer; both return without throwing. */
+export interface OrderMailHooks {
+  order(orderId: string, kind: OrderEmailKind): Promise<void>;
+}
+
+/** Order statuses in the order they happen. An order never goes back. */
+const STATUS_RANK: Record<string, number> = { PENDING: 0, CONFIRMED: 1, PROCESSING: 2, SHIPPED: 3, DELIVERED: 4 };
+
 export interface OrderServiceDeps {
+  /** Sale prices, the same ones the storefronts show. */
+  marketingRepo: Pick<IMarketingRepository, 'findSaleOffers'>;
   orderRepo: IOrderRepository;
   productRepo: IProductRepository;
   couponRepo: ICouponRepository;
@@ -124,6 +140,9 @@ export interface OrderServiceDeps {
   shipping?: OrderShippingHooks;
   /** Why an unpaid checkout's last payment attempt failed, for the customer's order views. */
   paymentRepo?: Pick<IPaymentRepository, 'lastFailureByCheckout'>;
+  mailer?: OrderMailHooks;
+  /** Whether a payment gateway is set up. Without one, ONLINE orders could never be paid. */
+  onlinePaymentsEnabled?: () => boolean;
   /** Minutes an ONLINE order waits for payment before it is cancelled. */
   paymentWindowMinutes?: number;
 }
@@ -158,6 +177,7 @@ export interface OrderShippingHooks {
 const round2 = (n: number) => Number(n.toFixed(2));
 
 export class OrderService implements IOrderService {
+  private readonly marketingRepo: OrderServiceDeps['marketingRepo'];
   private readonly orderRepo: IOrderRepository;
   private readonly productRepo: IProductRepository;
   private readonly couponRepo: ICouponRepository;
@@ -170,8 +190,11 @@ export class OrderService implements IOrderService {
   private readonly shipping?: OrderShippingHooks;
   private readonly paymentRepo?: Pick<IPaymentRepository, 'lastFailureByCheckout'>;
   private readonly paymentWindowMinutes: number;
+  private readonly mailer?: OrderMailHooks;
+  private readonly onlinePaymentsEnabled: () => boolean;
 
   constructor(deps: OrderServiceDeps) {
+    this.marketingRepo = deps.marketingRepo;
     this.orderRepo = deps.orderRepo;
     this.productRepo = deps.productRepo;
     this.couponRepo = deps.couponRepo;
@@ -183,6 +206,8 @@ export class OrderService implements IOrderService {
     this.affiliate = deps.affiliate;
     this.shipping = deps.shipping;
     this.paymentRepo = deps.paymentRepo;
+    this.mailer = deps.mailer;
+    this.onlinePaymentsEnabled = deps.onlinePaymentsEnabled ?? (() => true);
     this.paymentWindowMinutes = deps.paymentWindowMinutes ?? 60;
   }
 
@@ -193,6 +218,12 @@ export class OrderService implements IOrderService {
   ): Promise<CheckoutResult> {
     if (!input.items.length) {
       throw new BadRequestError('Cart is empty');
+    }
+    if (!userId) throw new UnauthorizedError('Please sign in to place an order');
+    if (input.paymentMethod === 'ONLINE' && !this.onlinePaymentsEnabled()) {
+      throw new ServiceUnavailableError(
+        'Online payment is not available right now. Please choose Cash on Delivery.',
+      );
     }
     if (this.shipping) {
       await this.shipping.assertDeliverable(input.shippingAddress, input.paymentMethod);
@@ -208,11 +239,6 @@ export class OrderService implements IOrderService {
       // 1. Resolve every line: product, variant, price and originating store.
       const groupedByStore = await this.resolveLines(input.items, input.originStore, tx);
 
-      // D-Zone sells to signed-in customers only; the other stores take guests.
-      if (!userId && groupedByStore.has('d-zone')) {
-        throw new UnauthorizedError('Please sign in to place a D-Zone order');
-      }
-
       const groups = Array.from(groupedByStore.entries()).map(
         ([store, lines]) => ({
           store,
@@ -224,8 +250,18 @@ export class OrderService implements IOrderService {
         }),
       );
 
+      const subtotal = round2(groups.reduce((sum, g) => sum + g.subtotal, 0));
+      if (input.expectedSubtotal !== undefined && subtotal > input.expectedSubtotal + 0.01) {
+        throw new PriceChangedError(subtotal);
+      }
+
       // 2. Coupon: validated and applied server-side, usage claimed atomically.
-      const coupon = await this.applyCoupon(input.couponCode, groups, tx);
+      const coupon = await this.applyCoupon(
+        input.couponCode,
+        groups,
+        { userId, email: input.customerEmail },
+        tx,
+      );
 
       // 3. Create one order per storefront, then take stock for its lines.
       const checkoutId = `CHK-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
@@ -353,6 +389,9 @@ export class OrderService implements IOrderService {
       createdOrders.reduce((sum, o) => sum + o.total, 0),
     );
 
+    for (const order of createdOrders) {
+      if (order.orderStatus === 'CONFIRMED') await this.mailer?.order(order.id, 'confirmed');
+    }
     if (this.auditRepo) {
       // Orders awaiting payment are announced when the payment confirms them.
       for (const order of createdOrders.filter((o) => o.orderStatus === 'CONFIRMED')) {
@@ -471,6 +510,7 @@ export class OrderService implements IOrderService {
       );
     });
     await this.afterCancel(order.id);
+    await this.mailer?.order(order.id, 'cancelled');
     return cancelled;
   }
 
@@ -507,10 +547,11 @@ export class OrderService implements IOrderService {
       }
     }
 
-    const { order, cancelled } = await runTransaction((tx) =>
+    const { order, cancelled, from } = await runTransaction((tx) =>
       this.changeStatus(id, input, actor, tx),
     );
     if (cancelled) await this.afterCancel(id);
+    if (order.orderStatus !== from) await this.mailStatus(id, order.orderStatus);
     return order;
   }
 
@@ -523,7 +564,7 @@ export class OrderService implements IOrderService {
     input: UpdateOrderStatusInput,
     actor: OrderActor,
     tx: PrismaTransactionClient,
-  ): Promise<{ order: OrderEntity; cancelled: boolean }> {
+  ): Promise<{ order: OrderEntity; cancelled: boolean; from: string }> {
     const existing = await this.orderRepo.lockById(id, tx);
     if (!existing) {
       throw new NotFoundError('Order not found');
@@ -590,7 +631,18 @@ export class OrderService implements IOrderService {
           ? await this.orderRepo.updateStatus(id, rest, tx)
           : cancelled,
         cancelled: true,
+        from: existing.orderStatus,
       };
+    }
+
+    if (
+      nextStatus !== undefined &&
+      nextStatus !== 'CANCELLED' &&
+      STATUS_RANK[nextStatus] < (STATUS_RANK[existing.orderStatus] ?? 0)
+    ) {
+      throw new BadRequestError(
+        `This order is already ${existing.orderStatus.toLowerCase()} and cannot go back to ${nextStatus.toLowerCase()}`,
+      );
     }
 
     const updated = await this.orderRepo.updateStatus(id, tracking, tx);
@@ -614,7 +666,25 @@ export class OrderService implements IOrderService {
         tx,
       );
     }
-    return { order: updated, cancelled: false };
+    return { order: updated, cancelled: false, from: existing.orderStatus };
+  }
+
+  /** For a change inside someone else's transaction: sent only if it was kept. */
+  private mailAfterCommit(orderId: string, status: string): void {
+    if (!this.mailer) return;
+    setTimeout(() => {
+      this.orderRepo
+        .findById(orderId)
+        .then((o) => (o?.orderStatus === status ? this.mailStatus(orderId, status) : undefined))
+        .catch(() => {});
+    }, 5000).unref();
+  }
+
+  private async mailStatus(orderId: string, status: string): Promise<void> {
+    const kind = (
+      { CONFIRMED: 'confirmed', SHIPPED: 'shipped', DELIVERED: 'delivered', CANCELLED: 'cancelled' } as const
+    )[status as 'CONFIRMED'];
+    if (kind) await this.mailer?.order(orderId, kind);
   }
 
   /** Cancels a courier booking that has not been picked up (best effort). */
@@ -628,7 +698,7 @@ export class OrderService implements IOrderService {
    * stock. False when it was paid, cancelled or changed in the meantime.
    */
   async expireUnpaidOrder(orderId: string, reason: string): Promise<boolean> {
-    return runTransaction(async (tx) => {
+    const expired = await runTransaction(async (tx) => {
       const order = await this.orderRepo.lockById(orderId, tx);
       if (
         !order ||
@@ -643,6 +713,8 @@ export class OrderService implements IOrderService {
       await this.couponRepo.releaseRedemption(order.id, tx);
       return true;
     });
+    if (expired) await this.mailer?.order(orderId, 'cancelled');
+    return expired;
   }
 
   /**
@@ -663,13 +735,13 @@ export class OrderService implements IOrderService {
     },
     outerTx?: PrismaTransactionClient,
   ): Promise<OrderEntity | null> {
-    const RANK: Record<string, number> = { PENDING: 0, CONFIRMED: 1, PROCESSING: 2, SHIPPED: 3, DELIVERED: 4 };
+    let moved: string | null = null;
     const apply = async (tx: PrismaTransactionClient): Promise<OrderEntity | null> => {
       const order = await this.orderRepo.lockById(orderId, tx);
       if (!order || order.orderStatus === 'CANCELLED') return null;
 
       const next =
-        input.orderStatus && RANK[input.orderStatus] > (RANK[order.orderStatus] ?? 0)
+        input.orderStatus && STATUS_RANK[input.orderStatus] > (STATUS_RANK[order.orderStatus] ?? 0)
           ? input.orderStatus
           : undefined;
       const updated = await this.orderRepo.updateStatus(
@@ -685,6 +757,7 @@ export class OrderService implements IOrderService {
         tx,
       );
       if (!next) return updated;
+      moved = next;
 
       if (next === 'DELIVERED') {
         if (this.affiliate) {
@@ -707,7 +780,15 @@ export class OrderService implements IOrderService {
       );
       return (await this.orderRepo.findById(orderId, tx)) ?? updated;
     };
-    return outerTx ? apply(outerTx) : runTransaction(apply);
+    // Inside the caller's transaction the email waits until that has committed.
+    if (outerTx) {
+      const result = await apply(outerTx);
+      if (moved) this.mailAfterCommit(orderId, moved);
+      return result;
+    }
+    const result = await runTransaction(apply);
+    if (moved) await this.mailStatus(orderId, moved);
+    return result;
   }
 
   /**
@@ -752,6 +833,7 @@ export class OrderService implements IOrderService {
   private async applyCoupon(
     rawCode: string | null | undefined,
     groups: Array<{ store: StoreSlug; subtotal: number; discount: number }>,
+    customer: { userId: string; email: string },
     tx: PrismaTransactionClient,
   ): Promise<CouponEntity | null> {
     const code = rawCode?.trim();
@@ -782,8 +864,16 @@ export class OrderService implements IOrderService {
       g.discount = shares[i];
     });
 
+    // Claiming a use locks the coupon row, so two checkouts by the same
+    // customer are counted one after the other.
     if (!(await this.couponRepo.consumeUsage(coupon.id, tx))) {
       throw new BadRequestError('Coupon usage limit reached');
+    }
+    if (coupon.perCustomerLimit !== null) {
+      assertCouponCustomerLimit(
+        coupon,
+        await this.couponRepo.countCustomerUses(coupon.id, customer, tx),
+      );
     }
     return coupon;
   }
@@ -828,6 +918,7 @@ export class OrderService implements IOrderService {
     tx?: PrismaTransactionClient,
   ): Promise<Map<StoreSlug, ResolvedLine[]>> {
     const groupedByStore = new Map<StoreSlug, ResolvedLine[]>();
+    const offers = await this.marketingRepo.findSaleOffers(undefined, tx);
     for (const item of items) {
       const product = await this.productRepo.findById(item.productId, tx);
       if (!product || product.status !== 'Active') {
@@ -847,6 +938,16 @@ export class OrderService implements IOrderService {
       const variants = product.variants ?? [];
 
       if (variants.length > 0) {
+        // One must be chosen when there is a choice: sizes differ in price and stock.
+        const needs = (key: 'size' | 'color', value: string | null) =>
+          value === null &&
+          new Set(
+            variants
+              .filter((v) => key === 'size' || size === null || v.size === size)
+              .map((v) => v[key]),
+          ).size > 1;
+        if (needs('size', size)) throw new BadRequestError(`Choose a size for ${product.name}`);
+        if (needs('color', color)) throw new BadRequestError(`Choose a colour for ${product.name}`);
         const variant = variants.find(
           (v) =>
             (size === null || v.size === size) &&
@@ -862,6 +963,8 @@ export class OrderService implements IOrderService {
         size = variant.size;
         color = variant.color;
       }
+
+      unitPrice = salePrice(unitPrice, product.price, offerFor(offers, store, product.id));
 
       const lines = groupedByStore.get(store) ?? [];
       lines.push({ product, variantId, size, color, unitPrice, qty: item.qty });

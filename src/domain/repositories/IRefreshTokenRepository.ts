@@ -25,4 +25,6 @@ export interface IRefreshTokenRepository {
   findByHash(tokenHash: string): Promise<RefreshTokenEntity | null>;
   /** Revokes a live token. False when it was already revoked. */
   revoke(id: string, tx?: PrismaTransactionClient): Promise<boolean>;
+  /** Signs a customer out on every device. */
+  revokeAllForUser(userId: string): Promise<void>;
 }

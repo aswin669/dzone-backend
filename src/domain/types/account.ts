@@ -7,6 +7,7 @@ export interface CustomerProfile {
   phone: string | null;
   avatar: string | null;
   role: UserRole;
+  emailVerified: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

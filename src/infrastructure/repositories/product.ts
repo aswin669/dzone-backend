@@ -30,6 +30,7 @@ import {
   resolveStoresFromRow,
   toPrismaStore,
 } from '../../utils/store';
+import { ConflictError } from '../../utils/errors';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
 import {
@@ -296,24 +297,22 @@ export class ProductRepository implements IProductRepository {
     return rows.map((r) => mapProduct(r, store));
   }
 
-  async findDiscounted(store: StoreSlug, limit: number): Promise<ProductEntity[]> {
-    // The saving (oldPrice - price) can't be ordered on in Prisma, so read the
-    // discounted products and sort here. A storefront has hundreds at most.
+  async findDiscounted(store: StoreSlug, onSaleIds: string[]): Promise<ProductEntity[]> {
+    // The saving can't be ordered on in Prisma, so the caller sorts. A
+    // storefront has hundreds of products at most.
     const rows = await prisma.product.findMany({
       where: {
         AND: [visibleOnStore(store)],
-        oldPrice: { not: null },
-        price: { lt: prisma.product.fields.oldPrice },
+        OR: [
+          { oldPrice: { not: null }, price: { lt: prisma.product.fields.oldPrice } },
+          { id: { in: onSaleIds } },
+        ],
       },
       orderBy: { updatedAt: 'desc' },
       take: 500,
       include: productInclude,
     });
-    const saving = (r: (typeof rows)[number]) => 1 - Number(r.price) / Number(r.oldPrice);
-    return rows
-      .sort((a, b) => saving(b) - saving(a))
-      .slice(0, limit)
-      .map((r) => mapProduct(r, store));
+    return rows.map((r) => mapProduct(r, store));
   }
 
   async countAtOrBelowPrices(
@@ -702,6 +701,15 @@ export class ProductRepository implements IProductRepository {
   }
 
   async delete(id: string): Promise<void> {
-    await prisma.product.delete({ where: { id } });
+    try {
+      await prisma.product.delete({ where: { id } });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+        throw new ConflictError(
+          'This product has orders, so it cannot be deleted. Set its status to Archived to take it off the stores.',
+        );
+      }
+      throw err;
+    }
   }
 }

@@ -115,7 +115,7 @@ async function main() {
     update: {},
     create: {
       store: StoreType.dream_decore,
-      storeName: 'DREAMS DECORE',
+      storeName: 'DECORE DREAMS',
       tagline: 'Elevate Your Living Space',
       supportEmail: 'support@dreamsdecore.in',
       supportPhone: '+91 98765 43211',

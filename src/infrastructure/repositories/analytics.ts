@@ -33,6 +33,9 @@ import type {
 import { fromPrismaStore, toPrismaStore } from '../../utils/store';
 import { prisma } from '../prisma';
 
+/** The shop's days are Indian days: read with the UTC methods, this gives India's date. */
+const indiaTime = (d: Date) => new Date(d.getTime() + 330 * 60 * 1000);
+
 export class AnalyticsRepository implements IAnalyticsRepository {
   async getOverview(
     days: number,
@@ -80,7 +83,7 @@ export class AnalyticsRepository implements IAnalyticsRepository {
 
     const dailyMap = new Map<string, DailyRevenuePoint>();
     for (const o of recentOrders) {
-      const date = o.createdAt.toISOString().slice(0, 10);
+      const date = indiaTime(o.createdAt).toISOString().slice(0, 10);
       const existing = dailyMap.get(date) ?? { date, revenue: 0, orders: 0 };
       existing.revenue = Number((existing.revenue + Number(o.total)).toFixed(2));
       existing.orders += 1;
@@ -199,8 +202,8 @@ export class AnalyticsRepository implements IAnalyticsRepository {
         deliveredOrders += 1;
       }
 
-      const isoDay = o.createdAt.toISOString().slice(0, 10);
-      const dayLabel = `${isoDay.slice(8, 10)} ${monthNames[o.createdAt.getUTCMonth()]}`;
+      const isoDay = indiaTime(o.createdAt).toISOString().slice(0, 10);
+      const dayLabel = `${isoDay.slice(8, 10)} ${monthNames[indiaTime(o.createdAt).getUTCMonth()]}`;
       const dEntry = dailyMap.get(isoDay) ?? {
         label: dayLabel,
         date: isoDay,
@@ -211,9 +214,9 @@ export class AnalyticsRepository implements IAnalyticsRepository {
       dEntry.orders += 1;
       dailyMap.set(isoDay, dEntry);
 
-      const isoMonth = o.createdAt.toISOString().slice(0, 7);
+      const isoMonth = indiaTime(o.createdAt).toISOString().slice(0, 7);
       const mEntry = monthlyMap.get(isoMonth) ?? {
-        label: monthNames[o.createdAt.getUTCMonth()],
+        label: monthNames[indiaTime(o.createdAt).getUTCMonth()],
         month: isoMonth,
         revenue: 0,
         orders: 0,

@@ -27,6 +27,8 @@ export async function resetDatabase(): Promise<void> {
   await prisma.cartItem.deleteMany();
   await prisma.cart.deleteMany();
   await prisma.contactInquiry.deleteMany();
+  await prisma.newsletterSubscriber.deleteMany();
+  await prisma.returnRequest.deleteMany();
   await prisma.wishlistItem.deleteMany();
   await prisma.review.deleteMany();
   await prisma.storeSettings.deleteMany();

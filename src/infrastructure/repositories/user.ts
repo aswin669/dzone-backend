@@ -20,6 +20,8 @@ function mapUser(row: User): UserEntity {
     avatar: row.avatar,
     passwordHash: row.passwordHash,
     role: row.role as UserRole,
+    status: row.status,
+    emailVerifiedAt: row.emailVerifiedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -33,6 +35,7 @@ function mapProfile(row: User): CustomerProfile {
     phone: row.phone,
     avatar: row.avatar,
     role: row.role as UserRole,
+    emailVerified: row.emailVerifiedAt !== null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -124,6 +127,28 @@ export class UserRepository implements IUserRepository {
         resetToken: null,
         resetExpires: null,
       },
+    });
+    return count === 1;
+  }
+
+  async setPassword(id: string, passwordHash: string): Promise<void> {
+    await prisma.user.update({
+      where: { id },
+      data: { passwordHash, resetToken: null, resetExpires: null },
+    });
+  }
+
+  async setVerifyToken(id: string, hashedToken: string, expiresAt: Date): Promise<void> {
+    await prisma.user.update({
+      where: { id },
+      data: { verifyToken: hashedToken, verifyExpires: expiresAt },
+    });
+  }
+
+  async verifyEmail(hashedToken: string, now: Date): Promise<boolean> {
+    const { count } = await prisma.user.updateMany({
+      where: { verifyToken: hashedToken, verifyExpires: { gt: now } },
+      data: { emailVerifiedAt: now, verifyToken: null, verifyExpires: null },
     });
     return count === 1;
   }

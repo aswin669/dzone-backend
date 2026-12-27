@@ -1,18 +1,20 @@
 import { z } from 'zod';
 
+import { isPostalCode, phoneSchema, PINCODE_MESSAGE } from '../../../utils/fields';
+
 export const addressIdParamSchema = z.object({
   id: z.string().cuid(),
 });
 
 export const updateProfileBodySchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
-  phone: z.string().trim().min(6).max(30).nullable().optional(),
+  phone: phoneSchema.nullable().optional(),
   avatar: z.string().trim().url().nullable().optional(),
 });
 
-export const createAddressBodySchema = z.object({
+const addressBody = z.object({
   name: z.string().trim().min(1).max(120),
-  phone: z.string().trim().min(6).max(30),
+  phone: phoneSchema,
   line1: z.string().trim().min(1).max(300),
   line2: z.string().trim().max(300).nullable().optional(),
   city: z.string().trim().min(1).max(100),
@@ -23,4 +25,12 @@ export const createAddressBodySchema = z.object({
   isDefault: z.boolean().optional(),
 });
 
-export const updateAddressBodySchema = createAddressBodySchema.partial();
+const pincodeRule = {
+  check: (v: { postalCode?: string; country?: string }) =>
+    v.postalCode === undefined || isPostalCode(v.postalCode, v.country),
+  error: { message: PINCODE_MESSAGE, path: ['postalCode'] },
+};
+
+export const createAddressBodySchema = addressBody.refine(pincodeRule.check, pincodeRule.error);
+
+export const updateAddressBodySchema = addressBody.partial().refine(pincodeRule.check, pincodeRule.error);

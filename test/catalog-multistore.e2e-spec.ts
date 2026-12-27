@@ -140,6 +140,22 @@ describe('Multi-Storefront Catalog (E2E)', () => {
     expect(body.details.missingStores).toEqual(['d-zone']);
   });
 
+  it('a flash sale only takes products of its own storefront', async () => {
+    const cat = await createCategory({ stores: ['d-zone', 'dream-moto'], name: 'Gloves', slug: 'gloves' });
+    const moto = (await createProduct({ name: 'Moto Gloves', stores: ['dream-moto'], categoryId: cat.id })).data;
+    const sale = (store: string) =>
+      request(app.server).post('/api/admin/flash-sales').set(auth()).send({
+        store, name: 'Flash', discountPercent: 10, productIds: [moto.id], startTime: past, endTime: future,
+      });
+    const refused = await sale('d-zone').expect(400);
+    expect(refused.body.message).toContain('Moto Gloves');
+    const id = (await sale('dream-moto').expect(201)).body.data.id as string;
+    const patch = (body: object) =>
+      request(app.server).patch(`/api/admin/flash-sales/${id}`).set(auth()).send(body);
+    await patch({ store: 'd-zone' }).expect(400);
+    await patch({ isActive: false }).expect(200);
+  });
+
   it('removes a product from one storefront without deleting it, and cleans up that storefront’s deals and flash sales', async () => {
     const cat = await createCategory({
       stores: ['d-zone', 'dream-moto'],

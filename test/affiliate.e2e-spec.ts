@@ -67,8 +67,7 @@ describe('Affiliate core (E2E)', () => {
   }
 
   async function placeOrder(body: Record<string, unknown>) {
-    // D-Zone orders need a signed-in customer.
-    const signIn = JSON.stringify(body).includes('"d-zone"') ? await customerAuthHeader(app) : {};
+    const signIn = await customerAuthHeader(app);
     const res = await request(app.server).post('/api/orders').set(signIn).send(body).expect(201);
     return res.body.data as { orders: Array<{ id: string; total: number; subtotal: number; discount: number }> };
   }
@@ -249,6 +248,7 @@ describe('Affiliate core (E2E)', () => {
     await prisma.coupon.update({ where: { code: 'DIYA15' }, data: { isActive: true } });
     const res = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(orderBody([{ productId: moto.id, qty: 1 }], { couponCode: 'DIYA15' }))
       .expect(400);
     expect(res.body.message).toMatch(/no longer active/i);

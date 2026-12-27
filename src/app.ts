@@ -56,12 +56,38 @@ import storefrontProductRoutes from './routes/storefront/products';
 import storefrontReviewsRoutes from './routes/storefront/reviews';
 import storefrontWishlistRoutes from './routes/storefront/wishlist';
 import { AppError } from './utils/errors';
+import adminReturnsRoutes from './routes/admin/returns/controller';
+import adminNewsletterRoutes from './routes/admin/newsletter/controller';
+import storefrontNewsletterRoutes from './routes/storefront/newsletter/controller';
+import helmet from '@fastify/helmet';
+
+/** "body/email must match format" in words a shopper understands. */
+function schemaMessage(v: { instancePath?: string; params?: { missingProperty?: string } }): string {
+  const raw = v.params?.missingProperty ?? v.instancePath?.split('/').pop() ?? '';
+  const field = raw.replace(/([A-Z])/g, ' $1').trim().toLowerCase();
+  if (!field) return 'Please check the details you entered';
+  return v.params?.missingProperty ? `Please enter your ${field}` : `Please enter a valid ${field}`;
+}
 
 export async function buildApp(): Promise<FastifyInstance> {
   const fastify = Fastify({
     logger: process.env.NODE_ENV !== 'test',
     // The default of 100 rejects products whose slug (made from the name) is longer.
     routerOptions: { maxParamLength: 500 },
+  });
+
+  await fastify.register(helmet, {
+    // JSON API; the pages that use it live on other origins, as do the images.
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        // The API docs page (/docs) needs its inline styles.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        frameAncestors: ["'none'"],
+      },
+    },
   });
 
   await fastify.register(cors, {
@@ -84,7 +110,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       info: {
         title: 'D-Zone Backend API',
         description:
-          'Catalog, Inventory & Storefront APIs for DREAM MOTO and DREAMS DECORE',
+          'Catalog, Inventory & Storefront APIs for DREAM MOTO and DECORE DREAMS',
         version: '1.0.0',
       },
       components: {
@@ -144,7 +170,18 @@ export async function buildApp(): Promise<FastifyInstance> {
       });
     }
 
-    const fastifyErr = error as { statusCode?: number; message?: string };
+    const fastifyErr = error as {
+      statusCode?: number;
+      message?: string;
+      validation?: Array<{ instancePath?: string; keyword?: string; params?: { missingProperty?: string } }>;
+    };
+    if (fastifyErr.validation?.length) {
+      return reply.status(400).send({
+        status: 'error',
+        code: 'BAD_REQUEST',
+        message: schemaMessage(fastifyErr.validation[0]),
+      });
+    }
     if (fastifyErr.statusCode && fastifyErr.statusCode < 500) {
       return reply.status(fastifyErr.statusCode).send({
         status: 'error',
@@ -328,6 +365,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await fastify.register(storefrontReviewsRoutes, { prefix: '/api' });
   await fastify.register(storefrontWishlistRoutes, { prefix: '/api/wishlist' });
   await fastify.register(storefrontCartRoutes, { prefix: '/api/cart' });
+  await fastify.register(adminReturnsRoutes, { prefix: '/api/admin/returns' });
+  await fastify.register(adminNewsletterRoutes, { prefix: '/api/admin/newsletter' });
+  await fastify.register(storefrontNewsletterRoutes, { prefix: '/api/newsletter' });
   await fastify.register(storefrontContactRoutes, { prefix: '/api/contact' });
 
   fastify.addHook('onResponse', async (request, reply) => {

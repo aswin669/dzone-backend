@@ -2,7 +2,7 @@ import request from 'supertest';
 
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
-import { setupAdminUser } from './helpers/test-users';
+import { setupAdminUser, customerAuthHeader } from './helpers/test-users';
 
 describe('Visitor Analytics, Dashboard, Audit Logs, Notifications & Global Search (E2E)', () => {
   let app: TestApp;
@@ -90,6 +90,7 @@ describe('Visitor Analytics, Dashboard, Audit Logs, Notifications & Global Searc
     // Place an order -> triggers notification + dashboard sales
     await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send({
         customerName: 'Aarav Rider',
         customerEmail: 'aarav@dzone.test',

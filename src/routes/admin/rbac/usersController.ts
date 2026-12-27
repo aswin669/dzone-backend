@@ -39,7 +39,7 @@ const adminUsersController: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const body = createAdminOperatorBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid admin user payload', body.error.flatten());
+        throw new BadRequestError(body.error.issues[0]?.message ?? 'Invalid admin user payload', body.error.flatten());
       }
       const created = await fastify.di.adminRbacService.createUser(body.data);
       return reply.status(201).send({ status: 'success', data: created });
@@ -62,7 +62,7 @@ const adminUsersController: FastifyPluginAsync = async (fastify) => {
       }
       const body = updateAdminOperatorBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid admin user payload', body.error.flatten());
+        throw new BadRequestError(body.error.issues[0]?.message ?? 'Invalid admin user payload', body.error.flatten());
       }
       const updated = await fastify.di.adminRbacService.updateUser(
         params.data.id,

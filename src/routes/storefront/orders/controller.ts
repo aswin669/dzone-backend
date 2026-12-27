@@ -7,11 +7,14 @@ import {
 } from '../../../middleware/auth';
 import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
+import { issueMessage } from '../../../utils/fields';
+import { issueInvoice } from '../../admin/orders/issueInvoice';
 import {
   cancelOrderBodySchema,
   myOrdersQuerySchema,
   orderIdParamSchema,
   placeOrderBodySchema,
+  returnRequestBodySchema,
   trackOrderParamSchema,
 } from './dto';
 
@@ -29,7 +32,7 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const body = placeOrderBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid order payload', body.error.flatten());
+        throw new BadRequestError(issueMessage(body.error, 'Please check your name, email and address'), body.error.flatten());
       }
 
       const user = request.user as JwtPayload | undefined;
@@ -69,9 +72,8 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
       }
 
       const user = request.user as JwtPayload;
-      const orders = await fastify.di.orderService.getMyOrders(
-        user.sub,
-        query.data.store,
+      const orders = await fastify.di.returnService.withReturns(
+        await fastify.di.orderService.getMyOrders(user.sub, query.data.store),
       );
 
       return reply.status(200).send({
@@ -131,6 +133,60 @@ const storefrontOrdersController: FastifyPluginAsync = async (fastify) => {
         body.data?.reason,
       );
       return reply.status(200).send({ status: 'success', data: cancelled });
+    },
+  );
+
+  fastify.get(
+    '/:id/invoice',
+    {
+      config: LIMITS.orderAction,
+      preHandler: [requireAuth],
+      schema: {
+        tags: ['Storefront Orders'],
+        security: [{ bearerAuth: [] }],
+        summary: "Tax invoice PDF for one of the customer's own orders",
+      },
+    },
+    async (request, reply) => {
+      const params = orderIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid order ID', params.error.flatten());
+      }
+      // Throws unless the order is theirs.
+      await fastify.di.orderService.getMyOrderById((request.user as JwtPayload).sub, params.data.id);
+      return issueInvoice(fastify, params.data.id, reply);
+    },
+  );
+
+  fastify.post(
+    '/:id/return',
+    {
+      config: LIMITS.orderAction,
+      preHandler: [requireAuth],
+      schema: {
+        tags: ['Storefront Orders'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Ask to return a delivered order',
+      },
+    },
+    async (request, reply) => {
+      const params = orderIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        throw new BadRequestError('Invalid order ID', params.error.flatten());
+      }
+      const body = returnRequestBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError(
+          issueMessage(body.error, 'Tell us why you want to return this order'),
+          body.error.flatten(),
+        );
+      }
+      const created = await fastify.di.returnService.request(
+        (request.user as JwtPayload).sub,
+        params.data.id,
+        body.data,
+      );
+      return reply.status(201).send({ status: 'success', data: created });
     },
   );
 

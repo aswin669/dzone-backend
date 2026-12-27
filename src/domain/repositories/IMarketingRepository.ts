@@ -1,3 +1,5 @@
+import type { SaleOffers } from '../../utils/salePricing';
+import type { PrismaTransactionClient } from '../../utils/transaction';
 import type { StoreSlug } from '../types/catalog';
 import type {
   BannerEntity,
@@ -83,4 +85,8 @@ export interface IMarketingRepository {
   createDeal(data: CreateLimitedDealData): Promise<LimitedDealEntity>;
   updateDeal(id: string, data: UpdateLimitedDealData): Promise<LimitedDealEntity>;
   deleteDeal(id: string): Promise<void>;
+
+  // SALE PRICES
+  /** Flash sales and deals running now, on one storefront or all. */
+  findSaleOffers(store?: StoreSlug, tx?: PrismaTransactionClient): Promise<SaleOffers>;
 }

@@ -31,6 +31,11 @@ export interface PlaceOrderInput {
   couponCode?: string | null;
   /** Referral captured from ?ref=CODE on any storefront. */
   affiliate?: AffiliateReferralInput | null;
+  /**
+   * Item total the customer was shown, before coupon and delivery. The order
+   * is refused (PRICE_CHANGED) when it would cost more, e.g. a sale just ended.
+   */
+  expectedSubtotal?: number;
   items: PlaceOrderItemInput[];
 }
 

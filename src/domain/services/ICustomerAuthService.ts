@@ -4,6 +4,7 @@ export interface RegisterCustomerInput {
   email: string;
   password: string;
   name?: string | null;
+  phone?: string | null;
 }
 
 export interface ICustomerAuthService {
@@ -13,4 +14,12 @@ export interface ICustomerAuthService {
   logout(refreshToken: string): Promise<{ message: string }>;
   forgotPassword(email: string): Promise<{ message: string }>;
   resetPassword(token: string, newPassword: string): Promise<{ message: string }>;
+  /** Signs the customer out everywhere else and returns a fresh session. */
+  changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<TokenPair>;
+  sendVerification(userId: string): Promise<{ message: string }>;
+  verifyEmail(token: string): Promise<{ message: string }>;
 }

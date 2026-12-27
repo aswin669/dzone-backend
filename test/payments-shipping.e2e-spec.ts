@@ -91,7 +91,7 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
   }
 
   async function placeOrder(body: Record<string, unknown>) {
-    const res = await request(app.server).post('/api/orders').send(body).expect(201);
+    const res = await request(app.server).post('/api/orders').set(await customerAuthHeader(app)).send(body).expect(201);
     return res.body.data as {
       checkoutId: string;
       orders: Array<{ id: string; orderNumber: string; total: number; items: Array<{ id: string }> }>;
@@ -333,13 +333,13 @@ describe('Payments go-live & Shiprocket shipping (E2E)', () => {
     // Nobody delivers here.
     svc.mockResolvedValue([]);
     const nowhere = freshPin();
-    const res = await request(app.server).post('/api/orders').send(orderBody([{ productId: p.id, qty: 1 }], {}, nowhere)).expect(400);
+    const res = await request(app.server).post('/api/orders').set(await customerAuthHeader(app)).send(orderBody([{ productId: p.id, qty: 1 }], {}, nowhere)).expect(400);
     expect(res.body.message).toMatch(/don't deliver to pincode/);
 
     // Delivered, but only prepaid.
     svc.mockResolvedValue([{ courierId: 22, name: 'Xpressbees', rate: 65, codAvailable: false, etaDays: 5, etd: null, rating: null, recommended: true }]);
     const prepaidOnly = freshPin();
-    const cod = await request(app.server).post('/api/orders').send(orderBody([{ productId: p.id, qty: 1 }], {}, prepaidOnly)).expect(400);
+    const cod = await request(app.server).post('/api/orders').set(await customerAuthHeader(app)).send(orderBody([{ productId: p.id, qty: 1 }], {}, prepaidOnly)).expect(400);
     expect(cod.body.message).toMatch(/Cash on delivery isn't available/);
     await placeOrder(orderBody([{ productId: p.id, qty: 1 }], { paymentMethod: 'ONLINE' }, prepaidOnly));
 

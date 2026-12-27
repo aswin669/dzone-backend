@@ -58,7 +58,7 @@ describe('Storefront Home API (E2E)', () => {
       store: 'd-zone',
       name: 'Full Price Clock',
       price: 450,
-      oldPrice: 450,
+      oldPrice: null,
       isFeatured: false,
     });
     await createProductViaApi(app, accessToken, gadgets.id, {

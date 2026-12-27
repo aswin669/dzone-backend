@@ -11,6 +11,12 @@ import type {
 } from '../../domain/types/cart';
 import type { StoreSlug } from '../../domain/types/catalog';
 import {
+  offerFor,
+  type SaleOffers,
+  salePrice,
+  withSalePrice,
+} from '../../utils/salePricing';
+import {
   fromPrismaStore,
   primaryStoreFromRow,
   resolveStoresFromRow,
@@ -18,13 +24,22 @@ import {
 } from '../../utils/store';
 import type { PrismaTransactionClient } from '../../utils/transaction';
 import { prisma } from '../prisma';
+import { loadSaleOffers } from './saleOffers';
 
 type HydratedCartItemRow = CartItem & {
   product: Product & { variants: ProductVariant[] };
 };
 
-function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
+function mapCartItem(
+  row: HydratedCartItemRow,
+  offers: SaleOffers,
+  viewing?: StoreSlug,
+): CartItemEntity {
   const product = row.product;
+  const stores = resolveStoresFromRow(product.stores, product.store);
+  // Priced as the storefront that will take the order prices it.
+  const originStore = row.originStore ? fromPrismaStore(row.originStore) : null;
+  const store = viewing ?? originStore ?? stores[0];
   const variants = product.variants ?? [];
   let unitPrice = Number(product.price);
   let availableStock = product.stock;
@@ -45,6 +60,18 @@ function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
     }
   }
 
+  unitPrice = salePrice(unitPrice, Number(product.price), offerFor(offers, store, product.id));
+  const shown = withSalePrice(
+    {
+      id: product.id,
+      price: Number(product.price),
+      oldPrice: product.oldPrice !== null ? Number(product.oldPrice) : null,
+      discount: product.discount,
+    },
+    store,
+    offers,
+  );
+
   if (product.status !== 'Active') {
     availableStock = 0;
   }
@@ -58,7 +85,7 @@ function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
     size: row.size,
     color: row.color,
     qty: row.qty,
-    originStore: row.originStore ? fromPrismaStore(row.originStore) : null,
+    originStore,
     unitPrice,
     lineTotal,
     availableStock,
@@ -66,13 +93,13 @@ function mapCartItem(row: HydratedCartItemRow): CartItemEntity {
     product: {
       id: product.id,
       store: primaryStoreFromRow(product.stores, product.store),
-      stores: resolveStoresFromRow(product.stores, product.store),
+      stores,
       name: product.name,
       slug: product.slug,
       image: product.image,
-      price: Number(product.price),
-      oldPrice: product.oldPrice !== null ? Number(product.oldPrice) : null,
-      discount: product.discount,
+      price: shown.price,
+      oldPrice: shown.oldPrice,
+      discount: shown.discount,
       status: product.status,
     },
     createdAt: row.createdAt,
@@ -128,8 +155,9 @@ export class CartRepository implements ICartRepository {
     tx?: PrismaTransactionClient,
   ): Promise<CartEntity> {
     const client = tx ?? prisma;
-    const cart = identity.userId
-      ? await client.cart.findUnique({
+    const offersLoad = loadSaleOffers(store, tx);
+    const cartLoad = identity.userId
+      ? client.cart.findUnique({
           where: { userId: identity.userId },
           include: {
             items: {
@@ -139,7 +167,7 @@ export class CartRepository implements ICartRepository {
           },
         })
       : identity.guestId
-        ? await client.cart.findUnique({
+        ? client.cart.findUnique({
             where: { guestId: identity.guestId },
             include: {
               items: {
@@ -149,6 +177,7 @@ export class CartRepository implements ICartRepository {
             },
           })
         : null;
+    const [cart, offers] = await Promise.all([cartLoad, offersLoad]);
 
     if (!cart) {
       return {
@@ -162,7 +191,7 @@ export class CartRepository implements ICartRepository {
       };
     }
 
-    const mapped = cart.items.map(mapCartItem);
+    const mapped = cart.items.map((i) => mapCartItem(i, offers, store));
     // Each storefront has its own cart: the items added there. Older items
     // with no recorded storefront show wherever the product is sold.
     const filtered = store

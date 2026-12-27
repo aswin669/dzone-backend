@@ -21,6 +21,17 @@ export interface HomeCategoryRow {
   products: ProductEntity[];
 }
 
+/** A running flash sale, or the limited-time deals together. */
+export interface HomeSale {
+  id: string;
+  name: string;
+  /** Null for deals: each has its own price. */
+  discountPercent: number | null;
+  endsAt: Date;
+  /** At their sale prices. */
+  products: ProductEntity[];
+}
+
 /** Everything a storefront's home page shows, in one response. */
 export interface StorefrontHome {
   store: StoreSlug;
@@ -28,6 +39,8 @@ export interface StorefrontHome {
   banners: BannerEntity[];
   /** Top-level categories with at least one product, by sortOrder. */
   categories: HomeCategory[];
+  /** Running flash sales and deals that have products on this store. */
+  sales: HomeSale[];
   /** Priced below their old price, biggest saving first. */
   deals: ProductEntity[];
   /** Featured products; best rated when none are featured. */

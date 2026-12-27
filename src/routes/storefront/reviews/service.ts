@@ -9,7 +9,7 @@ import type {
 } from '../../../domain/services/IReviewService';
 import type { PaginatedResult, StoreSlug } from '../../../domain/types/catalog';
 import type { ReviewEntity } from '../../../domain/types/review';
-import { NotFoundError } from '../../../utils/errors';
+import { ConflictError, ForbiddenError, NotFoundError } from '../../../utils/errors';
 import { runTransaction } from '../../../utils/transaction';
 
 export class ReviewService implements IReviewService {
@@ -35,6 +35,14 @@ export class ReviewService implements IReviewService {
     if (!product) {
       throw new NotFoundError('Product not found');
     }
+    if (!(await this.reviewRepo.hasReceived(input.userId, input.productId))) {
+      throw new ForbiddenError(
+        'You can review this product after an order with it has been delivered to you.',
+      );
+    }
+    if (await this.reviewRepo.existsByUser(input.userId, input.productId)) {
+      throw new ConflictError('You have already reviewed this product.');
+    }
 
     const created = await this.reviewRepo.create({
       productId: input.productId,
@@ -42,7 +50,7 @@ export class ReviewService implements IReviewService {
       authorName:
         input.userName?.trim() ||
         input.authorName?.trim() ||
-        'Verified Customer',
+        'Customer',
       rating: Math.round(input.rating),
       title: input.title ?? null,
       comment: input.comment.trim(),

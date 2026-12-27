@@ -41,7 +41,7 @@ export async function createProductViaApi(
     slug: string;
     sku: string;
     price: number;
-    oldPrice: number;
+    oldPrice: number | null;
     stock: number;
     status: 'Active' | 'Draft' | 'Archived';
     isFeatured: boolean;
@@ -68,7 +68,8 @@ export async function createProductViaApi(
       slug: overrides.slug ?? `apex-carbon-helmet-${suffix}`,
       sku: overrides.sku ?? `DM-HLM-${suffix.toUpperCase()}`,
       price: overrides.price ?? 299.99,
-      oldPrice: overrides.oldPrice ?? 349.99,
+      oldPrice:
+        overrides.oldPrice === undefined ? (overrides.price ?? 299.99) + 50 : overrides.oldPrice,
       stock: overrides.stock ?? 10,
       status: overrides.status ?? 'Active',
       isFeatured: overrides.isFeatured ?? true,

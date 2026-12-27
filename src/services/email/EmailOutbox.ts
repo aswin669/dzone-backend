@@ -79,7 +79,7 @@ export class EmailOutbox {
     if (!this.mailer.isConfigured()) {
       await prisma.emailLog.update({
         where: { id },
-        data: { status: 'SKIPPED', error: 'Email is not configured (SMTP_* settings)' },
+        data: { status: 'SKIPPED', error: 'Email is not configured (BREVO_API_KEY or SMTP_* settings)' },
       });
       return;
     }

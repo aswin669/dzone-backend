@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { type JwtPayload, optionalAuth } from '../../../middleware/auth';
+import { type JwtPayload, requireAuth } from '../../../middleware/auth';
 import { LIMITS } from '../../../middleware/rateLimits';
 import { BadRequestError } from '../../../utils/errors';
 import {
@@ -34,7 +34,7 @@ const storefrontReviewsController: FastifyPluginAsync = async (fastify) => {
     '/products/:productId/reviews',
     {
       config: LIMITS.review,
-      preHandler: [optionalAuth],
+      preHandler: [requireAuth],
       schema: {
         tags: ['Storefront Reviews'],
         summary: 'Submit a product review (starts in PENDING status)',
@@ -53,16 +53,13 @@ const storefrontReviewsController: FastifyPluginAsync = async (fastify) => {
         );
       }
 
-      const jwtUser = request.user as JwtPayload | undefined;
-      let userName: string | null = null;
-      if (jwtUser) {
-        const userRecord = await fastify.di.userRepo.findById(jwtUser.sub);
-        userName = userRecord?.name ?? null;
-      }
+      const jwtUser = request.user as JwtPayload;
+      const userRecord = await fastify.di.userRepo.findById(jwtUser.sub);
+      const userName = userRecord?.name ?? null;
 
       const created = await fastify.di.reviewService.createReview({
         productId: params.data.productId,
-        userId: jwtUser?.sub ?? null,
+        userId: jwtUser.sub,
         userName,
         ...body.data,
       });

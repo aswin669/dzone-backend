@@ -7,8 +7,7 @@ import {
   storeScopeGuard,
 } from '../../../middleware/auth';
 import { orderStores } from '../../../middleware/storeScopeLoaders';
-import { BadRequestError, ConflictError, NotFoundError } from '../../../utils/errors';
-import { runTransaction } from '../../../utils/transaction';
+import { BadRequestError } from '../../../utils/errors';
 import {
   adminOrderIdParamSchema,
   adminOrderListQuerySchema,
@@ -19,7 +18,7 @@ import {
   rejectRefundBodySchema,
   updateOrderStatusBodySchema,
 } from './dto';
-import { invoiceBlocker, renderInvoicePdf } from './invoice';
+import { issueInvoice } from './issueInvoice';
 import { registerShippingRoutes } from './shippingRoutes';
 
 const adminOrdersController: FastifyPluginAsync = async (fastify) => {
@@ -130,29 +129,7 @@ const adminOrdersController: FastifyPluginAsync = async (fastify) => {
         throw new BadRequestError('Invalid order ID', params.error.flatten());
       }
 
-      const existing = await fastify.di.orderRepo.findById(params.data.id);
-      if (!existing) throw new NotFoundError('Order not found');
-      const blocker = invoiceBlocker(existing);
-      if (blocker) throw new ConflictError(blocker);
-
-      const order = await runTransaction((tx) =>
-        fastify.di.orderRepo.issueInvoiceNumber(params.data.id, tx),
-      );
-      if (!order) throw new NotFoundError('Order not found');
-
-      const [settings, refunds] = await Promise.all([
-        fastify.di.storeSettingsRepo.findByStore(order.store),
-        fastify.di.refundRepo.findByOrder(order.id),
-      ]);
-      const pdf = await renderInvoicePdf(order, settings, refunds);
-      return reply
-        .header('Content-Type', 'application/pdf')
-        .header(
-          'Content-Disposition',
-          `attachment; filename="${order.invoiceNumber ?? order.orderNumber}.pdf"`,
-        )
-        .status(200)
-        .send(pdf);
+      return issueInvoice(fastify, params.data.id, reply);
     },
   );
 

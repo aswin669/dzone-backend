@@ -91,6 +91,8 @@ export interface ProductEntity {
   price: number;
   oldPrice: number | null;
   discount: number | null;
+  /** Storefront responses only: on sale until then (see utils/salePricing). */
+  saleEndsAt?: Date;
   stock: number;
   status: ProductStatus;
   isFeatured: boolean;

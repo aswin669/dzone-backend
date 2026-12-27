@@ -47,6 +47,18 @@ export class ConflictError extends AppError {
   }
 }
 
+/** The order would cost more than the customer was shown. */
+export class PriceChangedError extends AppError {
+  constructor(subtotal: number) {
+    super(
+      'Prices in your cart have changed. Please check the new total and order again.',
+      409,
+      'PRICE_CHANGED',
+      { subtotal },
+    );
+  }
+}
+
 export class TooManyRequestsError extends AppError {
   constructor(message = 'Too many requests') {
     super(message, 429, 'RATE_LIMITED');

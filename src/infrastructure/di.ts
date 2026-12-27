@@ -85,6 +85,7 @@ import { WishlistService } from '../routes/storefront/wishlist/service';
 import { CloudinaryMediaStorageService } from '../services/CloudinaryMediaStorageService';
 import { LocalMediaStorageService } from '../services/LocalMediaStorageService';
 import { RazorpayGateway, razorpayConfigFromEnv } from '../services/RazorpayGateway';
+import { BrevoEmailService } from '../services/BrevoEmailService';
 import { SmtpEmailService } from '../services/SmtpEmailService';
 import { AddressRepository } from './repositories/address';
 import { AdminCustomerRepository } from './repositories/adminCustomer';
@@ -106,6 +107,8 @@ import { StoreSettingsRepository } from './repositories/storeSettings';
 import { UserRepository } from './repositories/user';
 import { VisitorAnalyticsRepository } from './repositories/visitorAnalytics';
 import { WishlistRepository } from './repositories/wishlist';
+import { OrderMailer } from '../services/email/OrderMailer';
+import { ReturnService } from '../routes/storefront/orders/returnService';
 import { AuditAndOperationsRepository } from './repositories/audit';
 
 export interface DiContainer {
@@ -162,6 +165,7 @@ export interface DiContainer {
   shippingProvider: ShiprocketClient;
   shipmentRepo: ShipmentRepository;
   shippingService: ShippingService;
+  returnService: ReturnService;
 }
 
 declare module 'fastify' {
@@ -217,7 +221,12 @@ export function registerDi(fastify: FastifyInstance): void {
       )
     : new LocalMediaStorageService(uploadDir, publicBaseUrl);
 
-  const emailService: IEmailService = new SmtpEmailService(
+  // BREVO_API_KEY wins over SMTP_*: it also works where the SMTP ports are blocked.
+  const mailFrom = process.env.SMTP_FROM || process.env.SMTP_USER;
+  const emailService: IEmailService =
+    process.env.NODE_ENV !== 'test' && process.env.BREVO_API_KEY && mailFrom
+      ? new BrevoEmailService({ apiKey: process.env.BREVO_API_KEY, from: mailFrom })
+      : new SmtpEmailService(
     process.env.NODE_ENV !== 'test' &&
       process.env.SMTP_HOST &&
       process.env.SMTP_USER &&
@@ -257,12 +266,15 @@ export function registerDi(fastify: FastifyInstance): void {
     refreshTokenRepo,
     auditRepo,
   );
+  const siteUrl = (process.env.FRONTEND_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
+  const orderMailer = new OrderMailer(emailOutbox, orderRepo, siteUrl);
   const customerAuthService = new CustomerAuthService(
     userRepo,
     refreshTokenRepo,
-    (payload) => fastify.jwt.sign(payload),
+    (payload) => fastify.jwt.sign(payload, { expiresIn: '1d' }),
     emailService,
-    process.env.FRONTEND_URL ?? 'http://localhost:5173',
+    siteUrl,
+    emailOutbox,
   );
   const accountService = new AccountService(userRepo, addressRepo);
   const adminCategoryService = new AdminCategoryService(categoryRepo);
@@ -274,7 +286,7 @@ export function registerDi(fastify: FastifyInstance): void {
     inventoryService,
   );
   const storefrontCategoryService = new StorefrontCategoryService(categoryRepo);
-  const storefrontProductService = new StorefrontProductService(productRepo);
+  const storefrontProductService = new StorefrontProductService(productRepo, marketingRepo);
   const storefrontHomeService = new StorefrontHomeService(productRepo, categoryRepo, marketingRepo);
   const shippingProvider = new ShiprocketClient(
     process.env.NODE_ENV === 'test' && !process.env.SHIPROCKET_EMAIL ? null : shiprocketConfigFromEnv(process.env),
@@ -294,6 +306,7 @@ export function registerDi(fastify: FastifyInstance): void {
     auditRepo,
   });
   const orderService = new OrderService({
+    marketingRepo,
     orderRepo,
     productRepo,
     couponRepo,
@@ -304,6 +317,8 @@ export function registerDi(fastify: FastifyInstance): void {
     auditRepo,
     affiliate: affiliateService,
     shipping: shippingService,
+    mailer: orderMailer,
+    onlinePaymentsEnabled: () => process.env.NODE_ENV === 'test' || paymentGateway.isConfigured(),
     paymentRepo,
     paymentWindowMinutes: Number(process.env.PAYMENT_WINDOW_MINUTES ?? 60),
   });
@@ -316,6 +331,13 @@ export function registerDi(fastify: FastifyInstance): void {
     gateway: paymentGateway,
     auditRepo,
     affiliate: affiliateService,
+    mailer: orderMailer,
+  });
+  const returnService = new ReturnService({
+    orderRepo,
+    auditRepo,
+    mailer: orderMailer,
+    windowDays: Number(process.env.RETURN_WINDOW_DAYS ?? 7),
   });
   const paymentService = new PaymentService({
     orderRepo,
@@ -324,13 +346,14 @@ export function registerDi(fastify: FastifyInstance): void {
     gateway: paymentGateway,
     auditRepo,
     orders: orderService,
+    mailer: orderMailer,
     paymentWindowMinutes: Number(process.env.PAYMENT_WINDOW_MINUTES ?? 60),
   });
   const marketingService = new MarketingService(marketingRepo, productRepo);
   const couponService = new CouponService(couponRepo);
   const storeSettingsService = new StoreSettingsService(storeSettingsRepo);
   const reviewService = new ReviewService(reviewRepo, productRepo, auditRepo);
-  const wishlistService = new WishlistService(wishlistRepo, productRepo);
+  const wishlistService = new WishlistService(wishlistRepo, productRepo, marketingRepo);
   const analyticsService = new AnalyticsService(analyticsRepo, visitorRepo);
   const contactService = new ContactService(contactRepo, auditRepo);
   const cartService = new CartService(cartRepo, productRepo);
@@ -389,5 +412,6 @@ export function registerDi(fastify: FastifyInstance): void {
     shippingProvider,
     shipmentRepo,
     shippingService,
+    returnService,
   });
 }

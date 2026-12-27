@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireAdmin, storeScopeGuard } from '../../../middleware/auth';
+import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
 import {
   analyticsDashboardQuerySchema,
@@ -9,6 +9,8 @@ import {
 
 const adminAnalyticsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
+  // Sales figures are for those who may see the orders behind them.
+  fastify.addHook('preHandler', requireAccess({ read: 'orders.read', write: 'orders.read' }));
   fastify.addHook('preHandler', storeScopeGuard());
 
   fastify.get(

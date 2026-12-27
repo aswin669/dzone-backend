@@ -1,8 +1,9 @@
 import request from 'supertest';
 
+import { prisma } from '../src/infrastructure/prisma';
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
-import { setupAdminUser } from './helpers/test-users';
+import { setupAdminUser, customerAuthHeader } from './helpers/test-users';
 
 describe('Reviews, Wishlist & Extras API (E2E)', () => {
   let app: TestApp;
@@ -33,6 +34,15 @@ describe('Reviews, Wishlist & Extras API (E2E)', () => {
       })
       .expect(201);
     const customerToken = regRes.body.data.accessToken as string;
+
+    await prisma.order.create({
+      data: {
+        orderNumber: 'DM-REVIEW-1', store: 'dream_moto', userId: regRes.body.data.user.id,
+        customerName: 'Reviewer', customerEmail: 'r@dzone.test', customerPhone: '9800000000', shippingAddress: {},
+        subtotal: 1, shippingFee: 0, total: 1, paymentMethod: 'COD', orderStatus: 'DELIVERED',
+        items: { create: { productId: product.id, name: 'x', price: 1, qty: 1, image: 'x' } },
+      },
+    });
 
     const createRes = await request(app.server)
       .post(`/api/products/${product.id}/reviews`)
@@ -162,6 +172,7 @@ describe('Reviews, Wishlist & Extras API (E2E)', () => {
 
     await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send({
         customerName: 'Guest Buyer',
         customerEmail: 'guest@dzone.test',

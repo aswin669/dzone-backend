@@ -115,27 +115,32 @@ enum OrderEventActor {
 }
 
 model User {
-  id           String         @id @default(cuid())
-  email        String         @unique
-  name         String?
-  phone        String?
-  passwordHash String
-  role         UserRole       @default(USER)
-  avatar       String?
-  status       CustomerStatus @default(ACTIVE)
-  tag          String?
-  notes        String?
-  resetToken   String?
-  resetExpires DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id              String         @id @default(cuid())
+  email           String         @unique
+  name            String?
+  phone           String?
+  passwordHash    String
+  role            UserRole       @default(USER)
+  avatar          String?
+  status          CustomerStatus @default(ACTIVE)
+  tag             String?
+  notes           String?
+  resetToken      String?
+  resetExpires    DateTime?
+  emailVerifiedAt DateTime?
+  /// SHA-256 of the emailed verification token.
+  verifyToken     String?
+  verifyExpires   DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
-  addresses     Address[]
-  orders        Order[]
-  reviews       Review[]
-  wishlist      WishlistItem[]
-  cart          Cart?
-  refreshTokens RefreshToken[]
+  addresses      Address[]
+  orders         Order[]
+  reviews        Review[]
+  wishlist       WishlistItem[]
+  cart           Cart?
+  refreshTokens  RefreshToken[]
+  returnRequests ReturnRequest[]
 
   @@index([role, status])
   @@map("users")
@@ -315,6 +320,7 @@ model Order {
   inventoryMovements  InventoryMovement[]
   affiliateCommission AffiliateCommission?
   shipments           Shipment[]
+  returnRequests      ReturnRequest[]
 
   @@index([checkoutId])
   @@index([couponId])
@@ -351,6 +357,8 @@ model Coupon {
   maxDiscount        Decimal?    @db.Decimal(12, 2)
   usageLimit         Int?
   usedCount          Int         @default(0)
+  /// How often one customer may use it; null is unlimited.
+  perCustomerLimit   Int?        @default(1)
   expiryDate         DateTime
   isActive           Boolean     @default(true)
   /// The influencer credited when this coupon is used.
@@ -437,6 +445,45 @@ model Refund {
   @@index([orderId, createdAt])
   @@index([status])
   @@map("refunds")
+}
+
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  COMPLETED
+}
+
+/// A customer asking to send a delivered order back. Money goes back through
+/// Refund; this only records the request and the decision.
+model ReturnRequest {
+  id          String       @id @default(cuid())
+  orderId     String
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reason      String
+  details     String?
+  status      ReturnStatus @default(REQUESTED)
+  adminNote   String?
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([orderId, createdAt])
+  @@index([status, createdAt])
+  @@map("return_requests")
+}
+
+model NewsletterSubscriber {
+  id        String    @id @default(cuid())
+  email     String
+  store     StoreType
+  createdAt DateTime  @default(now())
+
+  @@unique([email, store])
+  @@map("newsletter_subscribers")
 }
 
 /// One gateway payment attempt for a checkout (all of its storefront orders).
@@ -631,14 +678,14 @@ model Review {
 }
 
 model WishlistItem {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   productId String
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   /// Storefront whose wishlist this is; each storefront has its own.
   store     StoreType
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@unique([userId, productId, store])
   @@index([userId])

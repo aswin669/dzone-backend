@@ -4,8 +4,8 @@ import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
 import { setupAdminUser, setupRegularUserToken } from './helpers/test-users';
 
-/** D-Zone takes orders from signed-in customers only; the other stores still take guests. */
-describe('D-Zone orders require sign-in (E2E)', () => {
+/** Every storefront takes orders from signed-in customers only. */
+describe('Orders require sign-in (E2E)', () => {
   let app: TestApp;
 
   beforeAll(async () => {
@@ -67,11 +67,11 @@ describe('D-Zone orders require sign-in (E2E)', () => {
     expect(res.body.data.orders[0].store).toBe('d-zone');
   });
 
-  it('still accepts guest orders on Dream Moto', async () => {
+  it('refuses guest orders on Dream Moto too', async () => {
     const { accessToken: admin } = await setupAdminUser(app);
     const p = await product(admin, 'dream-moto', 'dm-guest');
 
-    const res = await request(app.server).post('/api/orders').send(order(p.id, 'dream-moto')).expect(201);
-    expect(res.body.data.orders[0].store).toBe('dream-moto');
+    const res = await request(app.server).post('/api/orders').send(order(p.id, 'dream-moto')).expect(401);
+    expect(res.body.message).toMatch(/sign in/i);
   });
 });

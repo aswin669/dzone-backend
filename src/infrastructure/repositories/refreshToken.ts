@@ -50,4 +50,11 @@ export class RefreshTokenRepository implements IRefreshTokenRepository {
     });
     return count === 1;
   }
+
+  async revokeAllForUser(userId: string): Promise<void> {
+    await prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
 }

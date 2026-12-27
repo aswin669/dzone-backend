@@ -13,6 +13,8 @@ export interface ValidateCouponInput {
   code: string;
   store?: StoreSlug;
   subtotal: number;
+  /** Signed-in customer, to check how often they used it. */
+  userId?: string | null;
 }
 
 export interface ICouponService {

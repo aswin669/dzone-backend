@@ -28,6 +28,7 @@ import {
   toPrismaStore,
 } from '../../utils/store';
 import { prisma } from '../prisma';
+import { loadSaleOffers } from './saleOffers';
 
 function mapBanner(row: Banner): BannerEntity {
   return {
@@ -115,6 +116,8 @@ function mapDeal(
 }
 
 export class MarketingRepository implements IMarketingRepository {
+  readonly findSaleOffers = loadSaleOffers;
+
   // --- BANNERS ---
   async findActiveBanners(now: Date, store?: StoreSlug): Promise<BannerEntity[]> {
     const rows = await prisma.banner.findMany({

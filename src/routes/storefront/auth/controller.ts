@@ -1,13 +1,17 @@
 import type { FastifyPluginAsync } from 'fastify';
 
 import { enforceLimit, LIMITS, LOGIN_PER_ACCOUNT, RESET_EMAIL_PER_ACCOUNT } from '../../../middleware/rateLimits';
+import { type JwtPayload, requireAuth } from '../../../middleware/auth';
 import { BadRequestError } from '../../../utils/errors';
+import { issueMessage } from '../../../utils/fields';
 import {
+  changePasswordBodySchema,
   customerLoginBodySchema,
   customerRegisterBodySchema,
   forgotPasswordBodySchema,
   refreshTokenBodySchema,
   resetPasswordBodySchema,
+  verifyEmailBodySchema,
 } from './dto';
 
 const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
@@ -26,8 +30,9 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
           required: ['email', 'password'],
           properties: {
             email: { type: 'string', format: 'email' },
-            password: { type: 'string', minLength: 6 },
+            password: { type: 'string', description: 'At least 8 characters' },
             name: { type: ['string', 'null'] },
+            phone: { type: ['string', 'null'] },
           },
         },
       },
@@ -35,7 +40,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const body = customerRegisterBodySchema.safeParse(request.body);
       if (!body.success) {
-        throw new BadRequestError('Invalid registration payload', body.error.flatten());
+        throw new BadRequestError(issueMessage(body.error, 'Enter your name, a valid email and a password'), body.error.flatten());
       }
 
       const result = await fastify.di.customerAuthService.register(body.data);
@@ -174,7 +179,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
           required: ['token', 'newPassword'],
           properties: {
             token: { type: 'string' },
-            newPassword: { type: 'string', minLength: 8 },
+            newPassword: { type: 'string', description: 'At least 8 characters' },
           },
         },
       },
@@ -183,7 +188,7 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
       const body = resetPasswordBodySchema.safeParse(request.body);
       if (!body.success) {
         throw new BadRequestError(
-          'Valid token and password (min 8 chars) are required',
+          issueMessage(body.error, 'Valid token and password (min 8 chars) are required'),
           body.error.flatten(),
         );
       }
@@ -192,6 +197,75 @@ const storefrontAuthController: FastifyPluginAsync = async (fastify) => {
         body.data.token,
         body.data.newPassword,
       );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/change-password',
+    {
+      config: LIMITS.passwordReset,
+      preHandler: [requireAuth],
+      schema: {
+        tags: ['Storefront Auth'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Change the password and sign out other devices',
+      },
+    },
+    async (request, reply) => {
+      const body = changePasswordBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError(
+          issueMessage(body.error, 'Please check your details'),
+          body.error.flatten(),
+        );
+      }
+      const result = await fastify.di.customerAuthService.changePassword(
+        (request.user as JwtPayload).sub,
+        body.data.currentPassword,
+        body.data.newPassword,
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/verify-email/send',
+    {
+      config: LIMITS.passwordReset,
+      preHandler: [requireAuth],
+      schema: {
+        tags: ['Storefront Auth'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Email the signed-in customer a verification link',
+      },
+    },
+    async (request, reply) => {
+      const result = await fastify.di.customerAuthService.sendVerification(
+        (request.user as JwtPayload).sub,
+      );
+      return reply.status(200).send({ status: 'success', data: result });
+    },
+  );
+
+  fastify.post(
+    '/verify-email',
+    {
+      config: LIMITS.passwordReset,
+      schema: {
+        tags: ['Storefront Auth'],
+        summary: 'Confirm an email address with the emailed token',
+      },
+    },
+    async (request, reply) => {
+      const body = verifyEmailBodySchema.safeParse(request.body);
+      if (!body.success) {
+        throw new BadRequestError(
+          issueMessage(body.error, 'Please check your details'),
+          body.error.flatten(),
+        );
+      }
+      const result = await fastify.di.customerAuthService.verifyEmail(body.data.token);
       return reply.status(200).send({ status: 'success', data: result });
     },
   );

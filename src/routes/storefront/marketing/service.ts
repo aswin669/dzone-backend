@@ -81,6 +81,7 @@ export class MarketingService implements IMarketingService {
     if (input.endTime <= input.startTime) {
       throw new BadRequestError('endTime must be after startTime');
     }
+    await this.assertProductsOnStore(input.productIds ?? [], input.store);
     return this.marketingRepo.createFlashSale(input);
   }
 
@@ -90,7 +91,31 @@ export class MarketingService implements IMarketingService {
   ): Promise<FlashSaleEntity> {
     const existing = await this.marketingRepo.findFlashSaleById(id);
     if (!existing) throw new NotFoundError('Flash sale not found');
+    if (input.store !== undefined || input.productIds !== undefined) {
+      await this.assertProductsOnStore(
+        input.productIds ?? existing.productIds,
+        input.store ?? existing.store,
+      );
+    }
     return this.marketingRepo.updateFlashSale(id, input);
+  }
+
+  /** A sale runs on one storefront, so its products must be listed there. */
+  private async assertProductsOnStore(
+    productIds: string[],
+    store: StoreSlug,
+  ): Promise<void> {
+    if (productIds.length === 0) return;
+    const products = await this.productRepo.findByIds(productIds);
+    if (products.length < new Set(productIds).size) {
+      throw new NotFoundError('A selected product no longer exists');
+    }
+    const other = products.filter((p) => !p.stores.includes(store));
+    if (other.length > 0) {
+      throw new BadRequestError(
+        `Not listed on "${store}": ${other.map((p) => p.name).join(', ')}`,
+      );
+    }
   }
 
   async deleteFlashSale(id: string): Promise<void> {

@@ -3,7 +3,7 @@ import request from 'supertest';
 import { prisma } from '../src/infrastructure/prisma';
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
-import { setupAdminUser } from './helpers/test-users';
+import { setupAdminUser, customerAuthHeader } from './helpers/test-users';
 
 /**
  * Phase 0 integrity rules: server-side coupons, origin-store enforcement,
@@ -70,6 +70,7 @@ describe('Order & Inventory Integrity (E2E)', () => {
 
     const res = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(
         orderBody([{ productId: product.id, qty: 1 }], {
           couponCode: 'save10',
@@ -99,6 +100,7 @@ describe('Order & Inventory Integrity (E2E)', () => {
     const stockBefore = await stockOf(product.id);
     const second = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(
         orderBody([{ productId: product.id, qty: 1 }], { couponCode: 'SAVE10' }),
       )
@@ -130,6 +132,7 @@ describe('Order & Inventory Integrity (E2E)', () => {
 
     await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(
         orderBody([{ productId: product.id, qty: 1 }], {
           couponCode: 'DECORE50',
@@ -149,6 +152,7 @@ describe('Order & Inventory Integrity (E2E)', () => {
 
     const res = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(
         orderBody([{ productId: product.id, qty: 1 }], {
           originStore: 'dream-decore',
@@ -169,6 +173,7 @@ describe('Order & Inventory Integrity (E2E)', () => {
 
     const res = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(
         orderBody([{ productId: product.id, qty: 1 }], {
           paymentMethod: 'ONLINE',
@@ -189,6 +194,7 @@ describe('Order & Inventory Integrity (E2E)', () => {
 
     const placed = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send(orderBody([{ productId: product.id, qty: 2 }]))
       .expect(201);
     const orderId = placed.body.data.orders[0].id as string;

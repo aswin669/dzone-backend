@@ -67,11 +67,15 @@ export interface CouponEntity {
   id: string;
   code: string;
   store: StoreSlug | null;
+  /** The influencer it belongs to; null for a coupon open to every customer. */
+  influencerId: string | null;
   type: CouponType;
   value: number;
   minOrder: number;
   maxDiscount: number | null;
   usageLimit: number | null;
+  /** How often one customer may use it; null is unlimited. */
+  perCustomerLimit: number | null;
   usedCount: number;
   expiryDate: Date;
   isActive: boolean;

@@ -17,11 +17,13 @@ function mapCoupon(row: Coupon): CouponEntity {
     id: row.id,
     code: row.code,
     store: row.store ? fromPrismaStore(row.store) : null,
+    influencerId: row.influencerId,
     type: row.type as CouponType,
     value: Number(row.value),
     minOrder: Number(row.minOrder),
     maxDiscount: row.maxDiscount !== null ? Number(row.maxDiscount) : null,
     usageLimit: row.usageLimit,
+    perCustomerLimit: row.perCustomerLimit,
     usedCount: row.usedCount,
     expiryDate: row.expiryDate,
     isActive: row.isActive,
@@ -33,7 +35,10 @@ function mapCoupon(row: Coupon): CouponEntity {
 export class CouponRepository implements ICouponRepository {
   async findMany(filter: CouponFilter): Promise<CouponEntity[]> {
     const where: Prisma.CouponWhereInput = {};
-    if (filter.store) where.store = toPrismaStore(filter.store);
+    // A coupon with no store works on this one too.
+    if (filter.store) {
+      where.OR = [{ store: toPrismaStore(filter.store) }, { store: null }];
+    }
     if (filter.isActive !== undefined) where.isActive = filter.isActive;
     if (filter.search) {
       where.code = { contains: filter.search.trim(), mode: 'insensitive' };
@@ -73,6 +78,23 @@ export class CouponRepository implements ICouponRepository {
         AND "isActive" = true
         AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")`;
     return count > 0;
+  }
+
+  async countCustomerUses(
+    couponId: string,
+    customer: { userId: string | null; email: string | null },
+    tx?: PrismaTransactionClient,
+  ): Promise<number> {
+    const who: Prisma.CouponRedemptionWhereInput[] = [];
+    if (customer.userId) who.push({ userId: customer.userId });
+    if (customer.email) who.push({ email: { equals: customer.email, mode: 'insensitive' } });
+    if (who.length === 0) return 0;
+    const rows = await (tx ?? prisma).couponRedemption.findMany({
+      where: { couponId, OR: who, order: { orderStatus: { not: 'CANCELLED' } } },
+      distinct: ['checkoutId'],
+      select: { checkoutId: true },
+    });
+    return rows.length;
   }
 
   async createRedemption(
@@ -116,6 +138,7 @@ export class CouponRepository implements ICouponRepository {
         minOrder: data.minOrder ?? 0,
         maxDiscount: data.maxDiscount ?? null,
         usageLimit: data.usageLimit ?? null,
+        perCustomerLimit: data.perCustomerLimit === undefined ? 1 : data.perCustomerLimit,
         expiryDate: data.expiryDate,
         isActive: data.isActive ?? true,
       },
@@ -134,6 +157,7 @@ export class CouponRepository implements ICouponRepository {
     if (data.minOrder !== undefined) updateData.minOrder = data.minOrder;
     if (data.maxDiscount !== undefined) updateData.maxDiscount = data.maxDiscount;
     if (data.usageLimit !== undefined) updateData.usageLimit = data.usageLimit;
+    if (data.perCustomerLimit !== undefined) updateData.perCustomerLimit = data.perCustomerLimit;
     if (data.expiryDate !== undefined) updateData.expiryDate = data.expiryDate;
     if (data.isActive !== undefined) updateData.isActive = data.isActive;
 

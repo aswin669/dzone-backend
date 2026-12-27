@@ -111,9 +111,19 @@ const baseProductFields = {
   variants: z.array(productVariantInputSchema).optional(),
 };
 
-export const createProductBodySchema = z.object(baseProductFields);
+// The old price is shown crossed out as a discount, so it has to be the higher one.
+const oldPriceIsHigher = (p: { price?: number; oldPrice?: number | null }) =>
+  p.price === undefined || !p.oldPrice || p.oldPrice > p.price;
+const oldPriceError = { message: 'Old price must be higher than the price', path: ['oldPrice'] };
 
-export const updateProductBodySchema = z.object(baseProductFields).partial();
+export const createProductBodySchema = z
+  .object(baseProductFields)
+  .refine(oldPriceIsHigher, oldPriceError);
+
+export const updateProductBodySchema = z
+  .object(baseProductFields)
+  .partial()
+  .refine(oldPriceIsHigher, oldPriceError);
 
 export const updateProductStatusBodySchema = z
   .object({

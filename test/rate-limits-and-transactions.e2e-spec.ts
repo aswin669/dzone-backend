@@ -53,11 +53,12 @@ describe('Rate limits & transactions (E2E)', () => {
     return createProductViaApi(app, token, cat.id, { store: 'dream-moto', price: 400, stock });
   }
   async function order(productId: string, headers = {}, extra = {}) {
+    const signedIn = 'authorization' in headers ? headers : { ...(await customer(`buyer-${(ip += 1)}@dzone.test`)).auth, ...headers };
     const r = await post('/api/orders', {
       customerName: 'Asha Menon', customerEmail: 'asha@dzone.test', customerPhone: '+919800000000',
       shippingAddress: { line1: '12 Marine Drive', city: 'Kochi', state: 'KL', postalCode: '682001', country: 'India' },
       paymentMethod: 'COD', originStore: 'dream-moto', items: [{ productId, qty: 1 }], ...extra,
-    }, headers);
+    }, signedIn);
     expect(r.statusCode).toBe(201);
     return r.json().data as { checkoutId: string; orders: Array<{ id: string }> };
   }
@@ -73,6 +74,7 @@ describe('Rate limits & transactions (E2E)', () => {
     });
 
     it('sends one inbox at most three reset emails, whoever asks', async () => {
+      jest.spyOn(app.di.emailService, 'isConfigured').mockReturnValue(true);
       const ask = (n: number) => post('/api/auth/forgot-password', { email: 'inbox@dzone.test' }, visitor(n));
       for (let i = 0; i < 3; i += 1) expect((await ask(i)).statusCode).toBe(200);
       expect((await ask(9)).statusCode).toBe(429);

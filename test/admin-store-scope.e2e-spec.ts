@@ -270,6 +270,39 @@ describe('Admin permissions, storefront scope and cart origin (E2E)', () => {
       .expect(200);
   });
 
+  it('coupons: all-store coupons are for unscoped admins, listed and valid on every store', async () => {
+    const coupon = (code: string, store: string | null, over = {}) => ({
+      code, store, type: 'PERCENTAGE', value: 10, expiryDate: '2099-01-01', ...over,
+    });
+    const create = (token: string, body: object) =>
+      request(app.server).post('/api/admin/coupons').set(bearer(token)).send(body);
+    const moto = await createAdmin(['marketing.read', 'marketing.write'], ['dream-moto']);
+
+    const all = (await create(superToken, coupon('EVERYONE10', null)).expect(201)).body.data;
+    expect(all).toMatchObject({ store: null, influencerId: null });
+    await create(superToken, coupon('TOOMUCH', null, { value: 101 })).expect(400);
+    await create(moto, coupon('MOTOALL', null)).expect(403);
+    await create(moto, coupon('MOTOZONE', 'd-zone')).expect(403);
+    const own = (await create(moto, coupon('MOTO10', 'dream-moto')).expect(201)).body.data;
+    const patch = (body: object) =>
+      request(app.server).patch(`/api/admin/coupons/${own.id}`).set(bearer(moto)).send(body);
+    await patch({ store: null }).expect(403);
+    await patch({ isActive: true }).expect(200);
+
+    const listed = async (store: string) =>
+      (await request(app.server).get(`/api/admin/coupons?store=${store}`).set(bearer(superToken)).expect(200))
+        .body.data.map((c: { code: string }) => c.code).sort();
+    expect(await listed('dream-moto')).toEqual(['EVERYONE10', 'MOTO10']);
+    expect(await listed('d-zone')).toEqual(['EVERYONE10']);
+
+    for (const store of ['d-zone', 'dream-moto', 'dream-decore']) {
+      const check = (code: string) =>
+        request(app.server).post('/api/coupons/validate').send({ code, store, subtotal: 1000 });
+      expect((await check('everyone10').expect(200)).body.data.discount).toBe(100);
+      await check('MOTO10').expect(store === 'dream-moto' ? 200 : 400);
+    }
+  });
+
   it('records the storefront a cart item was added from and rejects products not sold there', async () => {
     const cat = await createCategory(['d-zone', 'dream-moto']);
     const motoOnly = await createProduct(cat.id, ['dream-moto'], 300);

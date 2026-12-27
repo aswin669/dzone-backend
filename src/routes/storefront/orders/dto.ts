@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isPostalCode, phoneSchema, PINCODE_MESSAGE } from '../../../utils/fields';
+
 export const normalizedStoreSchema = z.preprocess((val) => {
   if (typeof val === 'string') {
     const upper = val.trim().toUpperCase();
@@ -32,6 +34,11 @@ export const cancelOrderBodySchema = z
   })
   .optional();
 
+export const returnRequestBodySchema = z.object({
+  reason: z.string().trim().min(3, 'Tell us why you want to return this order').max(200),
+  details: z.string().trim().max(1000).nullable().optional(),
+});
+
 export const shippingAddressSchema = z.object({
   line1: z.string().trim().min(1).max(300),
   line2: z.string().trim().max(300).nullable().optional(),
@@ -39,7 +46,7 @@ export const shippingAddressSchema = z.object({
   state: z.string().trim().min(1).max(100),
   postalCode: z.string().trim().min(1).max(30),
   country: z.string().trim().min(1).max(100).default('India'),
-});
+}).refine((v) => isPostalCode(v.postalCode, v.country), { message: PINCODE_MESSAGE, path: ['postalCode'] });
 
 export const placeOrderItemSchema = z.object({
   productId: z.string().cuid(),
@@ -60,7 +67,7 @@ export const placeOrderBodySchema = z.object({
   originStore: normalizedStoreSchema.optional(),
   customerName: z.string().trim().min(1).max(150),
   customerEmail: z.string().email(),
-  customerPhone: z.string().trim().min(6).max(30),
+  customerPhone: phoneSchema,
   shippingAddress: shippingAddressSchema,
   paymentMethod: z.enum(['COD', 'ONLINE']),
   couponCode: z.string().trim().max(50).nullable().optional(),
@@ -71,5 +78,6 @@ export const placeOrderBodySchema = z.object({
     })
     .nullable()
     .optional(),
+  expectedSubtotal: z.number().nonnegative().optional(),
   items: z.array(placeOrderItemSchema).min(1, 'Cart is empty'),
 });

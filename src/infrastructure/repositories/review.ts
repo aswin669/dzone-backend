@@ -142,6 +142,17 @@ export class ReviewRepository implements IReviewRepository {
     };
   }
 
+  async hasReceived(userId: string, productId: string): Promise<boolean> {
+    const n = await prisma.orderItem.count({
+      where: { productId, order: { userId, orderStatus: 'DELIVERED' } },
+    });
+    return n > 0;
+  }
+
+  async existsByUser(userId: string, productId: string): Promise<boolean> {
+    return (await prisma.review.count({ where: { userId, productId } })) > 0;
+  }
+
   async create(data: CreateReviewData): Promise<ReviewEntity> {
     const row = await prisma.review.create({
       data: {

@@ -16,6 +16,7 @@ export interface CreateCouponData {
   minOrder?: number;
   maxDiscount?: number | null;
   usageLimit?: number | null;
+  perCustomerLimit?: number | null;
   expiryDate: Date;
   isActive?: boolean;
 }
@@ -43,6 +44,12 @@ export interface ICouponRepository {
    * inactive or its usage limit was reached (including by a concurrent order).
    */
   consumeUsage(id: string, tx: PrismaTransactionClient): Promise<boolean>;
+  /** Checkouts in which this customer (account or email) used the coupon, not counting cancelled orders. */
+  countCustomerUses(
+    couponId: string,
+    customer: { userId: string | null; email: string | null },
+    tx?: PrismaTransactionClient,
+  ): Promise<number>;
   createRedemption(
     data: CreateCouponRedemptionData,
     tx: PrismaTransactionClient,

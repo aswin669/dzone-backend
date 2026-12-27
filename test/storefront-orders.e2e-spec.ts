@@ -2,7 +2,7 @@ import request from 'supertest';
 
 import { type TestApp, buildTestApp, closeTestApp } from './helpers/build-app';
 import { createCategoryViaApi, createProductViaApi } from './helpers/fixtures';
-import { setupAdminUser } from './helpers/test-users';
+import { setupAdminUser, customerAuthHeader } from './helpers/test-users';
 
 describe('Storefront Orders & Multi-Store Split Checkout API (E2E)', () => {
   let app: TestApp;
@@ -231,6 +231,7 @@ describe('Storefront Orders & Multi-Store Split Checkout API (E2E)', () => {
 
     const res = await request(app.server)
       .post('/api/orders')
+      .set(await customerAuthHeader(app))
       .send({
         customerName: 'Guest User',
         customerEmail: 'guest@dzone.test',

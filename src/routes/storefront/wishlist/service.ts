@@ -1,3 +1,4 @@
+import type { IMarketingRepository } from '../../../domain/repositories/IMarketingRepository';
 import type { IProductRepository } from '../../../domain/repositories/IProductRepository';
 import type { IWishlistRepository } from '../../../domain/repositories/IWishlistRepository';
 import type { IWishlistService } from '../../../domain/services/IWishlistService';
@@ -7,19 +8,26 @@ import type {
   WishlistToggleResult,
 } from '../../../domain/types/wishlist';
 import { BadRequestError, NotFoundError } from '../../../utils/errors';
+import { withSalePrice } from '../../../utils/salePricing';
 import { runTransaction } from '../../../utils/transaction';
 
 export class WishlistService implements IWishlistService {
   constructor(
     private readonly wishlistRepo: IWishlistRepository,
     private readonly productRepo: IProductRepository,
+    private readonly marketingRepo: Pick<IMarketingRepository, 'findSaleOffers'>,
   ) {}
 
   async getWishlist(
     userId: string,
     store?: StoreSlug,
   ): Promise<WishlistProductItem[]> {
-    return this.wishlistRepo.findActiveByUser(userId, store);
+    if (!store) return this.wishlistRepo.findActiveByUser(userId);
+    const [items, offers] = await Promise.all([
+      this.wishlistRepo.findActiveByUser(userId, store),
+      this.marketingRepo.findSaleOffers(store),
+    ]);
+    return items.map((i) => withSalePrice(i, store, offers));
   }
 
   async toggleWishlist(

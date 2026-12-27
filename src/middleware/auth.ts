@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { SafeAdminUser } from '../domain/types/rbac';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
-import { hasPermission } from '../utils/permissions';
+import { PERMISSION_CATALOG, hasPermission } from '../utils/permissions';
 import type { StoreSlug } from '../utils/store';
 import { normalizedStoreSchema } from '../utils/validation';
 
@@ -19,6 +19,29 @@ declare module 'fastify' {
   }
 }
 
+/** Tokens issued before customer sessions expired carry no `exp`. */
+const LEGACY_TOKEN_MAX_AGE_S = 30 * 24 * 60 * 60;
+
+/**
+ * A customer's token alone is not enough: the account may have been blocked
+ * or removed since it was issued. Admin tokens are checked by requireAdmin.
+ */
+async function assertCustomerActive(request: FastifyRequest): Promise<void> {
+  const payload = request.user as JwtPayload & { exp?: number; iat?: number };
+  if (payload.type === 'ADMIN') return;
+  if (
+    payload.exp === undefined &&
+    (payload.iat ?? 0) < Date.now() / 1000 - LEGACY_TOKEN_MAX_AGE_S
+  ) {
+    throw new UnauthorizedError('Your session has ended. Please sign in again.');
+  }
+  const user = await request.server.di.userRepo.findById(payload.sub);
+  if (!user) throw new UnauthorizedError('Your session has ended. Please sign in again.');
+  if (user.status === 'BLOCKED') {
+    throw new ForbiddenError('This account has been blocked. Please contact support.');
+  }
+}
+
 export async function requireAuth(
   request: FastifyRequest,
   _reply: FastifyReply,
@@ -28,6 +51,7 @@ export async function requireAuth(
   } catch {
     throw new UnauthorizedError('Missing or invalid authorization token');
   }
+  await assertCustomerActive(request);
 }
 
 export async function optionalAuth(
@@ -42,6 +66,7 @@ export async function optionalAuth(
   } catch {
     throw new UnauthorizedError('Invalid authorization token');
   }
+  await assertCustomerActive(request);
 }
 
 export async function requireAdmin(
@@ -73,7 +98,8 @@ export function requirePermission(permission: string) {
     if (hasPermission(permissions, permission)) {
       return;
     }
-    throw new ForbiddenError(`Missing permission: ${permission}`);
+    const label = PERMISSION_CATALOG.find((p) => p.key === permission)?.label ?? permission;
+    throw new ForbiddenError(`Your role does not allow this. It needs the right "${label}".`);
   };
 }
 

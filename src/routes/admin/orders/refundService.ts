@@ -50,6 +50,7 @@ export interface RefundServiceDeps {
   inventoryService: IInventoryService;
   gateway: IPaymentGateway;
   auditRepo?: IAuditAndOperationsRepository;
+  mailer?: { refunded(orderId: string, amount: number): Promise<void> };
   /** Reduces or reverses the order's affiliate commission. */
   affiliate?: {
     onRefundProcessed(orderId: string, processedTotal: number, tx: PrismaTransactionClient): Promise<void>;
@@ -241,7 +242,7 @@ export class RefundService {
       adminUserId: string | null;
     },
   ): Promise<RefundEntity> {
-    return runTransaction(async (tx) => {
+    const done = await runTransaction(async (tx) => {
       if (
         from === 'PENDING' &&
         !(await this.deps.refundRepo.transition(refund.id, 'PENDING', 'PROCESSING', tx))
@@ -312,6 +313,8 @@ export class RefundService {
 
       return processed;
     });
+    await this.deps.mailer?.refunded(done.orderId, done.amount);
+    return done;
   }
 }
 

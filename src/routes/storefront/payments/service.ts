@@ -75,6 +75,7 @@ export class PaymentService {
       refundRepo: IRefundRepository;
       gateway: IPaymentGateway;
       auditRepo?: IAuditAndOperationsRepository;
+      mailer?: { order(orderId: string, kind: 'confirmed'): Promise<void> };
       /** Cancels an unpaid ONLINE order; supplied by OrderService. */
       orders?: { expireUnpaidOrder(orderId: string, reason: string): Promise<boolean> };
       /** Minutes an ONLINE order may stay unpaid before it is cancelled. */
@@ -387,6 +388,7 @@ export class PaymentService {
 
     if (first) {
       for (const order of confirmed) {
+        await this.deps.mailer?.order(order.id, 'confirmed');
         await this.notify(
           payment,
           `New Order ${order.orderNumber}`,

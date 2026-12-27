@@ -1,14 +1,26 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 
-import { requireAccess, requireAdmin, storeScopeGuard } from '../../../middleware/auth';
+import {
+  adminStoreScope,
+  requireAccess,
+  requireAdmin,
+  storeScopeGuard,
+} from '../../../middleware/auth';
 import { couponStores } from '../../../middleware/storeScopeLoaders';
-import { BadRequestError } from '../../../utils/errors';
+import { BadRequestError, ForbiddenError } from '../../../utils/errors';
 import {
   adminCouponListQuerySchema,
   createCouponBodySchema,
   marketingIdParamSchema,
   updateCouponBodySchema,
 } from './dto';
+
+/** No store means every storefront, which a brand-scoped admin may not grant. */
+function assertMayUseStore(request: FastifyRequest, store: string | null | undefined): void {
+  if (!store && adminStoreScope(request)) {
+    throw new ForbiddenError('Choose one of your storefronts for this coupon');
+  }
+}
 
 const adminCouponsController: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', requireAdmin);
@@ -48,6 +60,7 @@ const adminCouponsController: FastifyPluginAsync = async (fastify) => {
       if (!body.success) {
         throw new BadRequestError('Invalid coupon payload', body.error.flatten());
       }
+      assertMayUseStore(request, body.data.store);
       const created = await fastify.di.couponService.createCoupon(body.data);
       return reply.status(201).send({ status: 'success', data: created });
     },
@@ -71,6 +84,7 @@ const adminCouponsController: FastifyPluginAsync = async (fastify) => {
       if (!body.success) {
         throw new BadRequestError('Invalid coupon payload', body.error.flatten());
       }
+      if (body.data.store !== undefined) assertMayUseStore(request, body.data.store);
       const updated = await fastify.di.couponService.updateCoupon(
         params.data.id,
         body.data,

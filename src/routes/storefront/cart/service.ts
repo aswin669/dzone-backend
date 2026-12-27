@@ -21,6 +21,10 @@ function assertIdentity(identity: CartIdentity): void {
   }
 }
 
+function notEnoughStock(name: string, available: number): string {
+  return available <= 0 ? `"${name}" is out of stock` : `Only ${available} left of "${name}"`;
+}
+
 function resolveAvailableStock(
   product: ProductEntity,
   size: string | null,
@@ -102,7 +106,7 @@ export class CartService implements ICartService {
       const targetQty = (existing?.qty ?? 0) + input.qty;
       if (targetQty > available) {
         throw new BadRequestError(
-          `Only ${available} unit(s) available for "${product.name}"`,
+          notEnoughStock(product.name, available),
         );
       }
 
@@ -162,7 +166,7 @@ export class CartService implements ICartService {
       );
       if (qty > available) {
         throw new BadRequestError(
-          `Only ${available} unit(s) available for "${product.name}"`,
+          notEnoughStock(product.name, available),
         );
       }
 
